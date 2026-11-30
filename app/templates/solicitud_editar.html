@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block titulo %}{% if solicitud %}{{ solicitud.nombre or solicitud.numero }}{% else %}Nueva solicitud{% endif %} · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:16px}
+  .cabecera{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;align-items:end;
+    padding:16px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
+  .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .campo label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  input,select,textarea{width:100%;min-width:0;padding:8px 10px;border-radius:9px;
+    border:1px solid var(--input-bd,#8A7B5E);background:var(--input-bg,#FFFDF9);color:var(--txt);
+    font:inherit;font-size:13px;box-sizing:border-box}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ok-bg)}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:8px;
+    padding:6px 10px;font-size:12.5px;cursor:pointer;text-decoration:none;display:inline-flex;
+    align-items:center;gap:6px}
+  .mini:hover{border-color:var(--accent)}
+  .pie{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;
+    padding:14px 18px;border-top:1px solid var(--line)}
+  table.items{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.items th,table.items td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  table.items th{color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px}
+  table.items input{padding:6px 7px;font-size:12.5px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .importe{background:transparent;border:0;text-align:right;font-weight:600;width:90px}
+  .quitar{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
+  .quitar:hover{color:var(--bad)}
+  .sub{color:var(--muted);font-size:11.5px}
+  details.datos{padding:14px 18px;border-bottom:1px solid var(--line)}
+  details.datos summary{cursor:pointer;font-weight:600;font-size:13px;color:var(--accent)}
+  .rejilla{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+  @media(max-width:760px){.cabecera,.rejilla{grid-template-columns:1fr 1fr}}
+  .aviso{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--ok-bg);color:var(--ok);
+    border:1px solid var(--line);font-size:13.5px}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  {% if mensaje == "guardado" %}<div class="aviso">Solicitud guardada.</div>{% endif %}
+
+  {% if not solicitud %}
+  {# ---------- paso 1: sólo el nombre ---------- #}
+  <section>
+    <form method="post" action="/solicitudes" data-cargando="Creando…">
+      <div class="cabecera">
+        <div class="campo">
+          <label for="nombre">Nombre de la solicitud</label>
+          <input id="nombre" name="nombre" type="text" placeholder="P. ej. Solicitud baterías ALEX CARNICERIA" required autofocus>
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date">
+        </div>
+        <div class="campo">
+          <label>N.º (se asigna solo)</label>
+          <input type="text" value="{{ numero }}" disabled>
+        </div>
+      </div>
+      <div class="pie">
+        <a class="btn" href="/solicitudes">Cancelar</a>
+        <button class="btn primario" type="submit"><i class="bi bi-arrow-right" aria-hidden="true"></i> Crear y agregar materiales</button>
+      </div>
+    </form>
+  </section>
+
+  {% else %}
+  {# ---------- edición: nombre + materiales + datos del PDF ---------- #}
+  <form method="post" action="/solicitudes/{{ solicitud.id }}" data-cargando="Guardando…">
+    <section>
+      <div class="cabecera">
+        <div class="campo">
+          <label for="nombre">Nombre de la solicitud</label>
+          <input id="nombre" name="nombre" type="text" value="{{ solicitud.nombre }}" required>
+        </div>
+        <div class="campo">
+          <label>N.º</label>
+          <input type="text" value="{{ solicitud.numero }}" disabled>
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date" value="{{ solicitud.fecha }}">
+        </div>
+      </div>
+      <details class="datos" {% if not solicitud.empresa and not solicitud.solicitado_por %}open{% endif %}>
+        <summary>Datos para el PDF (se llenan al final)</summary>
+        <div class="rejilla">
+          <div class="campo"><label>Empresa</label><input name="empresa" type="text" value="{{ solicitud.empresa }}" placeholder="ENPOWER SOLAR SRL"></div>
+          <div class="campo"><label>RNC</label><input name="rnc" type="text" value="{{ solicitud.rnc }}" placeholder="133-77201-9"></div>
+          <div class="campo"><label>Moneda</label>
+            <select name="moneda"><option value="RD$" {% if solicitud.moneda == 'RD$' %}selected{% endif %}>RD$</option>
+              <option value="US$" {% if solicitud.moneda == 'US$' %}selected{% endif %}>US$</option></select></div>
+          <div class="campo"><label>Solicitado por</label><input name="solicitado_por" type="text" value="{{ solicitud.solicitado_por }}" placeholder="Nombre"></div>
+          <div class="campo"><label>Correo</label><input name="correo" type="email" value="{{ solicitud.correo }}" placeholder="almacen@enpowersolarrd.com"></div>
+          <div class="campo"><label>Dirección de entrega</label><input name="direccion" type="text" value="{{ solicitud.direccion }}" placeholder="Av. Gregorio Luperón #39, Santiago"></div>
+        </div>
+      </details>
+      <div class="pie">
+        <a class="btn" href="/solicitudes">Volver</a>
+        <button class="btn" type="submit"><i class="bi bi-check2" aria-hidden="true"></i> Guardar datos</button>
+      </div>
+    </section>
+  </form>
+
+  <section>
+    <div class="cabecera" style="border-bottom:1px solid var(--line)">
+      <div class="campo" style="grid-column:1/-1">
+        <span class="sub">Escribí el material para traer su precio del inventario (el precio se puede cambiar).</span>
+      </div>
+    </div>
+    <table class="items">
+      <thead><tr><th style="width:34px">Ítem</th><th>Descripción</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th></th></tr></thead>
+      <tbody id="listaItems"></tbody>
+    </table>
+    <div class="pie">
+      <button class="mini" type="button" id="agregar"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar material</button>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:12.5px;color:var(--muted)">Total: <b id="total" style="color:var(--accent)">0.00</b></span>
+        <a class="btn" href="/solicitudes/{{ solicitud.id }}.pdf" target="_blank" rel="noopener">
+          <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Ver PDF</a>
+        <button class="btn primario" type="button" id="guardar"><i class="bi bi-check2" aria-hidden="true"></i> Guardar renglones</button>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if solicitud %}
+<datalist id="listaMateriales">
+  {% for m in materiales %}
+  <option value="{{ m.nombre }}" data-id="{{ m.id }}" data-precio="{{ m.precio }}" data-unidad="{{ m.unidad }}"
+          data-promedio="{{ m.promedio }}">{{ m.nombre }} · RD$ {{ m.precio }}{% if m.n_precios > 1 %} (prom. RD$ {{ m.promedio }}){% endif %}</option>
+  {% endfor %}
+</datalist>
+<script>
+(function(){
+  var MATERIALES = {{ materiales|tojson }};
+  var ITEMS = {{ solicitud['items']|tojson }};
+  var lista = document.getElementById('listaItems');
+
+  function filaVacia(){
+    return '<tr>' +
+      '<td class="num item-n">1</td>' +
+      '<td><input class="desc" list="listaMateriales" type="text" placeholder="Buscar material…" autocomplete="off"></td>' +
+      '<td><input class="unidad" type="text" value="Unidad" style="width:86px"></td>' +
+      '<td class="num"><input class="precio" type="number" step="0.01" min="0" value="0" style="width:92px"></td>' +
+      '<td class="num"><input class="cant" type="number" step="any" min="0" value="1" style="width:66px"></td>' +
+      '<td class="num"><input class="importe" type="text" readonly value="0.00"></td>' +
+      '<td><button class="quitar" type="button" title="Quitar" aria-label="Quitar"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>' +
+      '</tr>';
+  }
+
+  function cargar(){
+    lista.innerHTML = '';
+    ITEMS.forEach(function(it){
+      var tr = document.createElement('tr');
+      tr.innerHTML = filaVacia();
+      if (it.material_id) tr.setAttribute('data-material', it.material_id);
+      tr.querySelector('.desc').value = it.descripcion || '';
+      tr.querySelector('.unidad').value = it.unidad || 'Unidad';
+      tr.querySelector('.precio').value = it.precio || 0;
+      tr.querySelector('.cant').value = it.cantidad || 1;
+      lista.appendChild(tr);
+    });
+    reenumerar(); calcular();
+  }
+
+  function renglon(tr){
+    return {
+      material_id: tr.getAttribute('data-material') ? Number(tr.getAttribute('data-material')) : null,
+      descripcion: tr.querySelector('.desc').value.trim(),
+      unidad: tr.querySelector('.unidad').value.trim() || 'Unidad',
+      precio: parseFloat(tr.querySelector('.precio').value) || 0,
+      cantidad: parseFloat(tr.querySelector('.cant').value) || 0
+    };
+  }
+
+  function calcular(){
+    var total = 0;
+    document.querySelectorAll('#listaItems tr').forEach(function(tr){
+      var r = renglon(tr); var imp = r.precio * r.cantidad;
+      tr.querySelector('.importe').value = imp.toFixed(2); total += imp;
+    });
+    document.getElementById('total').textContent = total.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  }
+
+  function reenumerar(){
+    document.querySelectorAll('#listaItems tr').forEach(function(tr, i){
+      tr.querySelector('.item-n').textContent = i + 1;
+    });
+  }
+
+  document.getElementById('agregar').addEventListener('click', function(){
+    var tr = document.createElement('tr'); tr.innerHTML = filaVacia();
+    lista.appendChild(tr); reenumerar(); calcular();
+    tr.querySelector('.desc').focus();
+  });
+
+  document.addEventListener('input', function(e){
+    if (e.target.classList.contains('desc')){
+      var tr = e.target.closest('tr');
+      var v = e.target.value.trim().toLowerCase();
+      var hit = MATERIALES.find(function(m){ return m.nombre.toLowerCase() === v; });
+      if (hit){
+        tr.setAttribute('data-material', hit.id);
+        tr.querySelector('.precio').value = hit.precio;
+        tr.querySelector('.unidad').value = hit.unidad;
+      } else {
+        tr.removeAttribute('data-material');
+      }
+    }
+    if (e.target.classList.contains('precio') || e.target.classList.contains('cant')){ calcular(); }
+  });
+
+  document.addEventListener('click', function(e){
+    if (e.target.closest('.quitar')){ e.target.closest('tr').remove(); reenumerar(); calcular(); }
+  });
+
+  document.getElementById('guardar').addEventListener('click', function(){
+    var items = [];
+    document.querySelectorAll('#listaItems tr').forEach(function(tr){ items.push(renglon(tr)); });
+    var btn = this; btn.disabled = true;
+    fetch('/solicitudes/{{ solicitud.id }}/items', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({items: items})
+    }).then(function(r){ return r.json(); }).then(function(res){
+      btn.disabled = false;
+      if (res && res.ok){ location.reload(); }
+      else { alert('No se pudo guardar: ' + (res && res.error || 'error')); }
+    }).catch(function(){ btn.disabled = false; alert('No se pudo guardar'); });
+  });
+
+  cargar();
+})();
+</script>
+{% endif %}
+{% endblock %}

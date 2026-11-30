@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titulo %}Inventario de precios · Enpower Solar{% endblock %}
+{% block titulo %}Precios · Enpower Solar{% endblock %}
 
 {% block estilos %}
 <style>
@@ -14,60 +14,63 @@
   .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
   .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
   .campo label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
-  input,select{width:100%;min-width:0;padding:8px 10px;border-radius:9px;border:1px solid var(--input-bd,#8A7B5E);
+  input{width:100%;min-width:0;padding:8px 10px;border-radius:9px;border:1px solid var(--input-bd,#8A7B5E);
     background:var(--input-bg,#FFFDF9);color:var(--txt);font:inherit;font-size:13px;box-sizing:border-box}
-  input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ok-bg)}
+  input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ok-bg)}
   .nuevo{display:grid;grid-template-columns:2fr 1fr 1fr 90px auto;gap:10px;align-items:end;
     padding:12px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
   .buscar{position:relative;width:220px}
   .buscar input{padding-left:30px}
-  .buscar i{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:13px}
+  .buscar i{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted)}
   .tabla-wrap{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;font-size:13px;min-width:640px}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:720px}
   th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
   th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
   tbody tr:hover{background:var(--hover)}
   td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  td input[type=number],td input[type=text]{padding:6px 8px;font-size:12.5px;max-width:130px}
-  td .nombre{min-width:260px}
   .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:8px;
     padding:6px 10px;font-size:12.5px;cursor:pointer;text-decoration:none;display:inline-flex;
     align-items:center;gap:6px}
   .mini:hover{border-color:var(--accent)}
   .mini.peligro{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
   .mini.peligro:hover{background:var(--bad-bg);border-color:var(--bad)}
-  .inactivo td{opacity:.5}
+  details.hist{margin-top:6px}
+  details.hist summary{cursor:pointer;font-size:11.5px;color:var(--muted)}
+  details.hist ul{margin:4px 0 0;padding-left:16px;font-size:11.5px;color:var(--muted)}
   .aviso{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--ok-bg);color:var(--ok);
     border:1px solid var(--line);font-size:13.5px}
-  .vacio{padding:26px;text-align:center;color:var(--muted)}
+  .vacio{padding:30px;text-align:center;color:var(--muted)}
+  .prom{color:var(--muted);font-size:11px}
   @media(max-width:640px){.nuevo{grid-template-columns:1fr 1fr}.nuevo .campo:first-child{grid-column:1/-1}}
 </style>
 {% endblock %}
 
 {% block contenido %}
 <div class="pagina">
-  {% if mensaje == "guardado" %}<div class="aviso">Precio guardado.</div>
-  {% elif mensaje == "eliminado" %}<div class="aviso">Ítem eliminado.</div>{% endif %}
+  {% if mensaje == "guardado" %}<div class="aviso">Precio guardado (queda en el histórico).</div>
+  {% elif mensaje == "promedio" %}<div class="aviso">Precio fijado al promedio del histórico.</div>
+  {% elif mensaje == "eliminado" %}<div class="aviso">Material eliminado.</div>{% endif %}
 
   <section>
     <div class="barra">
       <div class="crece">
-        <b style="font-size:14px">Inventario de precios ({{ catalogo|length }})</b>
-        <small>El precio se edita con ITBIS; el costo y el ITBIS se calculan solos.</small>
+        <b style="font-size:14px">Precios ({{ materiales|length }})</b>
+        <small>Cada cambio de precio queda en el histórico; podés promediar cuando quieras.</small>
       </div>
+      <a class="btn" href="/solicitudes"><i class="bi bi-arrow-left" aria-hidden="true"></i> Solicitudes</a>
       <div class="buscar">
         <i class="bi bi-search" aria-hidden="true"></i>
         <input id="buscar" type="text" placeholder="Buscar material…" autocomplete="off">
       </div>
     </div>
 
-    <form class="nuevo" method="post" action="/precios" data-cargando="Guardando…">
+    <form class="nuevo" method="post" action="/solicitudes/precios" data-cargando="Guardando…">
       <div class="campo">
         <label for="n_nombre">Material o equipo</label>
         <input id="n_nombre" name="nombre" type="text" placeholder="P. ej. PANEL BIFACIAL 590W" required>
       </div>
       <div class="campo">
-        <label for="n_precio">Precio con ITBIS</label>
+        <label for="n_precio">Precio</label>
         <input id="n_precio" name="precio" type="number" step="0.01" min="0" value="0" required>
       </div>
       <div class="campo">
@@ -81,29 +84,47 @@
       <button class="btn primario" type="submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar</button>
     </form>
 
-    {% if catalogo %}
+    {% if materiales %}
     <div class="tabla-wrap">
       <table>
-        <thead><tr><th>Material / equipo</th><th class="num">Precio (ITBIS)</th>
-          <th class="num">Costo s/ITBIS</th><th class="num">ITBIS</th><th>Unidad</th><th></th></tr></thead>
+        <thead><tr><th>Material / equipo</th><th class="num">Precio actual</th><th class="num">Promedio</th>
+          <th class="num">N.º precios</th><th>Unidad</th><th></th></tr></thead>
         <tbody id="filas">
-        {% for it in catalogo %}
-          {% set costo = it.precio / it.factor if it.factor else it.precio %}
-          {% set itbis = it.precio - costo %}
-          <tr data-id="{{ it.id }}"{% if not it.activo %} class="inactivo"{% endif %}>
-            <td><input class="nombre" type="text" value="{{ it.nombre }}" data-campo="nombre"></td>
-            <td class="num"><input type="number" step="0.01" min="0" value="{{ '%.2f'|format(it.precio) }}"
-                 data-campo="precio"></td>
-            <td class="num">{{ '%.2f'|format(costo) }}</td>
-            <td class="num">{{ '%.2f'|format(itbis) }}</td>
-            <td><input type="text" value="{{ it.unidad }}" data-campo="unidad" style="max-width:110px"></td>
+        {% for m in materiales %}
+          <tr data-id="{{ m.id }}"{% if not m.activo %} style="opacity:.5"{% endif %}>
+            <td>
+              <b>{{ m.nombre }}</b>
+              {% if m.historial|length > 1 %}
+              <details class="hist">
+                <summary>Historial ({{ m.historial|length }})</summary>
+                <ul>
+                  {% for h in m.historial %}
+                  <li>{{ h.creado_en or '—' }} · RD$ {{ '%.2f'|format(h.precio) }}{% if h.creado_por %} · {{ h.creado_por }}{% endif %}</li>
+                  {% endfor %}
+                </ul>
+              </details>
+              {% endif %}
+            </td>
+            <td class="num">{{ '%.2f'|format(m.precio) }}</td>
+            <td class="num"><span class="prom">{{ '%.2f'|format(m.promedio) }}</span></td>
+            <td class="num">{{ m.n_precios }}</td>
+            <td>{{ m.unidad }}</td>
             <td style="white-space:nowrap">
-              <button class="mini guardar" type="button" data-id="{{ it.id }}">
-                <i class="bi bi-check2" aria-hidden="true"></i> Guardar</button>
               {% set u = request.state.usuario if request and request.state else None %}
+              {% if u and u.puede_operar %}
+              <form class="en-linea" method="post" action="/solicitudes/precios/{{ m.id }}/precio" style="display:inline-flex;gap:6px">
+                <input type="number" step="0.01" min="0" name="precio" value="{{ m.precio }}" style="width:90px;padding:5px 7px" required>
+                <button class="mini" type="submit" title="Guardar precio nuevo en el histórico"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
+              </form>
+              {% if m.historial|length > 1 %}
+              <form class="en-linea" method="post" action="/solicitudes/precios/{{ m.id }}/promediar" style="display:inline">
+                <button class="mini" type="submit" title="Fijar el precio al promedio">Promediar</button>
+              </form>
+              {% endif %}
+              {% endif %}
               {% if u and u.es_admin %}
-              <form class="en-linea" method="post" action="/precios/{{ it.id }}/eliminar"
-                    onsubmit="return confirm('¿Eliminar «{{ it.nombre }}»?')" style="display:inline">
+              <form class="en-linea" method="post" action="/solicitudes/precios/{{ m.id }}/eliminar"
+                    onsubmit="return confirm('¿Eliminar «{{ m.nombre }}»?')" style="display:inline">
                 <button class="mini peligro" type="submit" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
               </form>
               {% endif %}
@@ -114,7 +135,7 @@
       </table>
     </div>
     {% else %}
-    <div class="vacio"><b>Catálogo vacío</b>Agregá el primer material con el formulario de arriba.</div>
+    <div class="vacio"><b>Inventario vacío</b>Agregá el primer material con el formulario de arriba.</div>
     {% endif %}
   </section>
 </div>
@@ -123,34 +144,12 @@
 {% block scripts %}
 <script>
 (function(){
-  // filtro en vivo
   var buscador = document.getElementById('buscar');
   buscador.addEventListener('input', function(){
     var q = buscador.value.toLowerCase();
     document.querySelectorAll('#filas tr').forEach(function(tr){
-      var nombre = tr.querySelector('[data-campo=nombre]').value.toLowerCase();
-      tr.hidden = q && nombre.indexOf(q) < 0;
-    });
-  });
-
-  // guardar un renglón
-  document.querySelectorAll('.guardar').forEach(function(btn){
-    btn.addEventListener('click', function(){
-      var tr = btn.closest('tr');
-      var datos = {};
-      tr.querySelectorAll('[data-campo]').forEach(function(campo){
-        datos[campo.getAttribute('data-campo')] = campo.value;
-      });
-      btn.disabled = true;
-      fetch('/api/precios/' + tr.getAttribute('data-id'), {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(datos)
-      }).then(function(r){ return r.json(); }).then(function(res){
-        btn.disabled = false;
-        if (res && res.ok){ location.reload(); }
-        else { alert('No se pudo guardar: ' + (res && res.error || 'error')); }
-      }).catch(function(){ btn.disabled = false; alert('No se pudo guardar'); });
+      var nombre = (tr.querySelector('b') || {}).textContent || '';
+      tr.hidden = q && nombre.toLowerCase().indexOf(q) < 0;
     });
   });
 })();

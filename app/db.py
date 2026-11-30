@@ -193,43 +193,28 @@ CREATE TABLE IF NOT EXISTS historial_potencia (
 
 CREATE INDEX IF NOT EXISTS idx_historial_potencia_sn_ts ON historial_potencia(serial_number, timestamp DESC);
 
-CREATE TABLE IF NOT EXISTS catalogo_materiales (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    nombre     TEXT NOT NULL UNIQUE,
-    precio     REAL NOT NULL DEFAULT 0,
-    factor     REAL NOT NULL DEFAULT 1.18,
-    unidad     TEXT NOT NULL DEFAULT 'Unidad',
-    activo     INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS materiales (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre    TEXT NOT NULL UNIQUE,
+    unidad    TEXT NOT NULL DEFAULT 'Unidad',
+    activo    INTEGER NOT NULL DEFAULT 1,
+    creado_en TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS presupuestos (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    nombre     TEXT NOT NULL DEFAULT '',
-    fecha      TEXT NOT NULL DEFAULT '',
-    tasa       REAL NOT NULL DEFAULT 57.5,
-    estado     TEXT NOT NULL DEFAULT 'borrador',
-    notas      TEXT NOT NULL DEFAULT '',
-    creado_por TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS material_precios (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id INTEGER NOT NULL,
+    precio      REAL NOT NULL DEFAULT 0,
+    factor      REAL NOT NULL DEFAULT 1.18,
+    creado_por  TEXT NOT NULL DEFAULT '',
+    creado_en   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS presupuesto_items (
-    id             INTEGER PRIMARY KEY AUTOINCREMENT,
-    presupuesto_id INTEGER NOT NULL,
-    tipo           TEXT NOT NULL DEFAULT 'material',
-    descripcion    TEXT NOT NULL DEFAULT '',
-    unidad         TEXT NOT NULL DEFAULT 'Unidad',
-    precio         REAL NOT NULL DEFAULT 0,
-    cantidad       REAL NOT NULL DEFAULT 1,
-    importe        REAL NOT NULL DEFAULT 0,
-    orden          INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE INDEX IF NOT EXISTS idx_presupuesto_items_pid ON presupuesto_items(presupuesto_id);
+CREATE INDEX IF NOT EXISTS idx_material_precios_mid ON material_precios(material_id);
 
 CREATE TABLE IF NOT EXISTS solicitudes (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre         TEXT NOT NULL DEFAULT '',
     numero         TEXT NOT NULL UNIQUE,
     fecha          TEXT NOT NULL DEFAULT '',
     moneda         TEXT NOT NULL DEFAULT 'RD$',
@@ -238,11 +223,24 @@ CREATE TABLE IF NOT EXISTS solicitudes (
     solicitado_por TEXT NOT NULL DEFAULT '',
     correo         TEXT NOT NULL DEFAULT '',
     direccion      TEXT NOT NULL DEFAULT '',
-    presupuesto_id INTEGER,
-    items          TEXT NOT NULL DEFAULT '[]',
+    estado         TEXT NOT NULL DEFAULT 'borrador',
     creado_por     TEXT NOT NULL DEFAULT '',
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS solicitud_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    solicitud_id INTEGER NOT NULL,
+    material_id  INTEGER,
+    descripcion  TEXT NOT NULL DEFAULT '',
+    unidad       TEXT NOT NULL DEFAULT 'Unidad',
+    precio       REAL NOT NULL DEFAULT 0,
+    cantidad     REAL NOT NULL DEFAULT 1,
+    importe      REAL NOT NULL DEFAULT 0,
+    orden        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_solicitud_items_sid ON solicitud_items(solicitud_id);
 """
 
 
@@ -391,6 +389,34 @@ def conectar(db_path: Path | str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _retirar_tablas_viejas(conn) -> None:
+    """Descarta las tablas del módulo viejo (presupuestos/inventario) al migrar.
+
+    Se unificaron en «solicitudes» y quedaron vacías. La vieja `solicitudes` sólo
+    se suelta si todavía tiene la columna del esquema anterior (`presupuesto_id`),
+    para no borrar nunca la nueva.
+    """
+    for vieja in ("catalogo_materiales", "presupuestos", "presupuesto_items"):
+        try:
+            conn.execute(f"DROP TABLE IF EXISTS {vieja}")
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        if getattr(conn, "driver", "sqlite") == "postgres":
+            cols = {f["column_name"] for f in conn.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema='public' AND table_name='solicitudes'")}
+        else:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(solicitudes)")}
+    except Exception:  # noqa: BLE001
+        cols = set()
+    if cols and "presupuesto_id" in cols:
+        try:
+            conn.execute("DROP TABLE IF EXISTS solicitudes")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 _INICIALIZADA = False
 
 
@@ -405,10 +431,12 @@ def init_db(conn: sqlite3.Connection | None = None, forzar: bool = False) -> Non
     try:
         if getattr(conn, "driver", "sqlite") == "postgres":
             esquema = (Path(__file__).with_name("schema_postgres.sql")).read_text(encoding="utf-8")
+            _retirar_tablas_viejas(conn)
             conn.executescript(esquema)
             conn.commit()
             migrar(conn)
         else:
+            _retirar_tablas_viejas(conn)
             conn.executescript(SCHEMA)
             conn.commit()
             migrar(conn)
@@ -1295,162 +1323,87 @@ def historial_planta(
     ).fetchall()
 
 
-# ----------------------------------------------------- presupuestos y costos
-def _costo_sin_itbis(precio: float, factor: float) -> float:
-    return round(precio / factor, 4) if factor else precio
+# ----------------------------------------------------- solicitudes y precios
 
 
-def _itbis_del_precio(precio: float, factor: float) -> float:
-    return round(precio - _costo_sin_itbis(precio, factor), 4)
 
 
-def lista_catalogo(conn: sqlite3.Connection, solo_activos: bool = False) -> list[dict]:
-    sql = "SELECT * FROM catalogo_materiales"
+def lista_materiales(conn, solo_activos: bool = False) -> list[dict]:
+    """Cada material con su precio vigente, su promedio, cuántos precios tiene y
+    el histórico completo (para el submódulo de precios)."""
+    sql = "SELECT * FROM materiales"
     if solo_activos:
         sql += " WHERE activo = 1"
-    return [dict(f) for f in conn.execute(sql + " ORDER BY LOWER(nombre)").fetchall()]
-
-
-def buscar_catalogo(conn: sqlite3.Connection, texto: str) -> list[dict]:
-    """Coincidencias por nombre (todas las palabras, sin tildes)."""
-    texto = (texto or "").strip()
-    if not texto:
-        return lista_catalogo(conn, solo_activos=True)
-    palabras = [p for p in texto.lower().split() if p]
-    filas = lista_catalogo(conn, solo_activos=True)
-    return [f for f in filas if all(p in f["nombre"].lower() for p in palabras)]
-
-
-def guardar_catalogo_item(conn: sqlite3.Connection, datos: dict) -> int:
-    """Alta o edición de un ítem del catálogo. Devuelve el id."""
-    item_id = datos.get("id") or 0
-    nombre = (datos.get("nombre") or "").strip()
-    try:
-        precio = round(float(datos.get("precio") or 0), 4)
-    except (TypeError, ValueError):
-        precio = 0.0
-    try:
-        factor = float(datos.get("factor") or 1.18) or 1.18
-    except (TypeError, ValueError):
-        factor = 1.18
-    unidad = (datos.get("unidad") or "Unidad").strip() or "Unidad"
-    activo = 1 if datos.get("activo", 1) in (1, True, "1", "on") else 0
-    if item_id:
-        conn.execute(
-            "UPDATE catalogo_materiales SET nombre=?, precio=?, factor=?, unidad=?, "
-            "activo=? WHERE id=?",
-            (nombre, precio, factor, unidad, activo, int(item_id)),
-        )
-    else:
-        cur = conn.execute(
-            "INSERT INTO catalogo_materiales (nombre, precio, factor, unidad, activo) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (nombre, precio, factor, unidad, activo),
-        )
-        item_id = cur.lastrowid
-    conn.commit()
-    return int(item_id)
-
-
-def eliminar_catalogo_item(conn: sqlite3.Connection, item_id: int) -> None:
-    conn.execute("DELETE FROM catalogo_materiales WHERE id = ?", (item_id,))
-    conn.commit()
-
-
-def lista_presupuestos(conn: sqlite3.Connection) -> list[dict]:
-    """Cada presupuesto con sus dos totales y el monto del proyecto en DOP."""
-    filas = conn.execute("SELECT * FROM presupuestos ORDER BY id DESC").fetchall()
+    filas = conn.execute(sql + " ORDER BY LOWER(nombre)").fetchall()
+    precios = conn.execute("SELECT * FROM material_precios ORDER BY id").fetchall()
+    por_material: dict[int, list[dict]] = {}
+    for p in precios:
+        por_material.setdefault(p["material_id"], []).append(dict(p))
     out = []
     for f in filas:
         d = dict(f)
-        mats = conn.execute(
-            "SELECT COALESCE(SUM(importe),0) AS s FROM presupuesto_items "
-            "WHERE presupuesto_id=? AND tipo='material'", (d["id"],)).fetchone()
-        equips = conn.execute(
-            "SELECT COALESCE(SUM(importe),0) AS s FROM presupuesto_items "
-            "WHERE presupuesto_id=? AND tipo='equipo'", (d["id"],)).fetchone()
-        total_materiales = mats["s"] or 0
-        total_equipos = equips["s"] or 0
-        d["total_materiales"] = total_materiales
-        d["total_equipos"] = total_equipos
-        d["monto_dop"] = round(total_equipos * (d["tasa"] or 57.5), 2)
-        d["n_items"] = conn.execute(
-            "SELECT COUNT(*) AS n FROM presupuesto_items WHERE presupuesto_id=?",
-            (d["id"],)).fetchone()["n"]
+        hist = por_material.get(d["id"], [])
+        d["historial"] = list(reversed(hist))
+        vigente = hist[-1] if hist else {}
+        d["precio"] = float(vigente.get("precio", 0) or 0)
+        d["factor"] = float(vigente.get("factor", 1.18) or 1.18)
+        d["promedio"] = round(sum(x["precio"] for x in hist) / len(hist), 4) if hist else 0.0
+        d["n_precios"] = len(hist)
         out.append(d)
     return out
 
 
-def crear_presupuesto(conn: sqlite3.Connection, datos: dict) -> int:
+def historial_precios(conn, material_id: int) -> list[dict]:
+    return [dict(f) for f in conn.execute(
+        "SELECT * FROM material_precios WHERE material_id=? ORDER BY id DESC",
+        (material_id,)).fetchall()]
+
+
+def guardar_material(conn, datos: dict) -> int:
+    """Alta/edición del material. Si trae `precio`, agrega una entrada al
+    histórico (nunca pisa la anterior)."""
+    mid = datos.get("id") or 0
     nombre = (datos.get("nombre") or "").strip()
-    fecha = (datos.get("fecha") or hoy()).strip()
+    unidad = (datos.get("unidad") or "Unidad").strip() or "Unidad"
+    activo = 1 if datos.get("activo", 1) in (1, True, "1", "on") else 0
+    if mid:
+        conn.execute("UPDATE materiales SET nombre=?, unidad=?, activo=? WHERE id=?",
+                     (nombre, unidad, activo, int(mid)))
+    else:
+        mid = conn.execute("INSERT INTO materiales (nombre, unidad, activo) VALUES (?, ?, ?)",
+                           (nombre, unidad, activo)).lastrowid
+    if datos.get("precio") not in (None, ""):
+        agregar_precio(conn, int(mid), datos.get("precio"), datos.get("factor"),
+                       datos.get("creado_por"))
+    else:
+        conn.commit()
+    return int(mid)
+
+
+def agregar_precio(conn, material_id: int, precio, factor=1.18, creado_por: str = "") -> int:
     try:
-        tasa = float(datos.get("tasa") or 57.5) or 57.5
+        p = round(float(precio), 4)
     except (TypeError, ValueError):
-        tasa = 57.5
-    notas = (datos.get("notas") or "").strip()
-    creado_por = (datos.get("creado_por") or usuario_en_curso.get() or "").strip()
-    cur = conn.execute(
-        "INSERT INTO presupuestos (nombre, fecha, tasa, estado, notas, creado_por) "
-        "VALUES (?, ?, ?, 'borrador', ?, ?)",
-        (nombre, fecha, tasa, notas, creado_por),
-    )
+        p = 0.0
+    try:
+        f = float(factor) or 1.18
+    except (TypeError, ValueError):
+        f = 1.18
+    quien = (creado_por or usuario_en_curso.get() or "").strip()
+    pid = conn.execute(
+        "INSERT INTO material_precios (material_id, precio, factor, creado_por) "
+        "VALUES (?, ?, ?, ?)", (material_id, p, f, quien)).lastrowid
     conn.commit()
-    return int(cur.lastrowid)
+    return int(pid)
 
 
-def obtener_presupuesto(conn: sqlite3.Connection, pid: int) -> dict | None:
-    f = conn.execute("SELECT * FROM presupuestos WHERE id=?", (pid,)).fetchone()
-    if not f:
-        return None
-    d = dict(f)
-    items = conn.execute(
-        "SELECT * FROM presupuesto_items WHERE presupuesto_id=? "
-        "ORDER BY CASE tipo WHEN 'material' THEN 0 ELSE 1 END, orden, id",
-        (pid,)).fetchall()
-    d["items"] = [dict(i) for i in items]
-    return d
-
-
-def guardar_items_presupuesto(conn: sqlite3.Connection, pid: int, items: list[dict]) -> None:
-    """Reemplaza los renglones del presupuesto (orden dentro de cada tipo)."""
-    conn.execute("DELETE FROM presupuesto_items WHERE presupuesto_id=?", (pid,))
-    orden_mat = orden_eq = 0
-    for it in items:
-        tipo = "equipo" if it.get("tipo") == "equipo" else "material"
-        descripcion = (it.get("descripcion") or "").strip()
-        if not descripcion:
-            continue
-        try:
-            precio = round(float(it.get("precio") or 0), 4)
-        except (TypeError, ValueError):
-            precio = 0.0
-        try:
-            cantidad = float(it.get("cantidad") or 0)
-        except (TypeError, ValueError):
-            cantidad = 0.0
-        importe = round(precio * cantidad, 4)
-        orden = orden_eq if tipo == "equipo" else orden_mat
-        conn.execute(
-            "INSERT INTO presupuesto_items (presupuesto_id, tipo, descripcion, unidad, "
-            "precio, cantidad, importe, orden) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (pid, tipo, descripcion, (it.get("unidad") or "Unidad").strip() or "Unidad",
-             precio, cantidad, importe, orden),
-        )
-        if tipo == "equipo":
-            orden_eq += 1
-        else:
-            orden_mat += 1
+def eliminar_material(conn, material_id: int) -> None:
+    conn.execute("DELETE FROM material_precios WHERE material_id=?", (material_id,))
+    conn.execute("DELETE FROM materiales WHERE id=?", (material_id,))
     conn.commit()
 
 
-def eliminar_presupuesto(conn: sqlite3.Connection, pid: int) -> None:
-    conn.execute("DELETE FROM presupuesto_items WHERE presupuesto_id=?", (pid,))
-    conn.execute("DELETE FROM presupuestos WHERE id=?", (pid,))
-    conn.commit()
-
-
-def _siguiente_numero_solicitud(conn: sqlite3.Connection) -> str:
+def _siguiente_numero_solicitud(conn) -> str:
     anio = date.today().year
     prefijo = f"RFQ-{anio}-"
     fila = conn.execute(
@@ -1466,48 +1419,82 @@ def _siguiente_numero_solicitud(conn: sqlite3.Connection) -> str:
     return f"{prefijo}{n:03d}"
 
 
-def crear_solicitud(conn: sqlite3.Connection, datos: dict, items: list[dict]) -> int:
+def crear_solicitud(conn, datos: dict) -> int:
+    nombre = (datos.get("nombre") or "").strip()
     numero = (datos.get("numero") or "").strip() or _siguiente_numero_solicitud(conn)
     creado_por = (datos.get("creado_por") or usuario_en_curso.get() or "").strip()
-    cur = conn.execute(
-        "INSERT INTO solicitudes (numero, fecha, moneda, empresa, rnc, solicitado_por, "
-        "correo, direccion, presupuesto_id, items, creado_por) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (numero, (datos.get("fecha") or hoy()).strip(),
+    sid = conn.execute(
+        "INSERT INTO solicitudes (nombre, numero, fecha, moneda, empresa, rnc, "
+        "solicitado_por, correo, direccion, estado, creado_por) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?)",
+        (nombre, numero, (datos.get("fecha") or hoy()).strip(),
          (datos.get("moneda") or "RD$").strip(), (datos.get("empresa") or "").strip(),
          (datos.get("rnc") or "").strip(), (datos.get("solicitado_por") or "").strip(),
          (datos.get("correo") or "").strip(), (datos.get("direccion") or "").strip(),
-         datos.get("presupuesto_id"), json.dumps(items, ensure_ascii=False), creado_por),
-    )
+         creado_por)).lastrowid
     conn.commit()
-    return int(cur.lastrowid)
+    return int(sid)
 
 
-def lista_solicitudes(conn: sqlite3.Connection) -> list[dict]:
-    filas = conn.execute("SELECT * FROM solicitudes ORDER BY id DESC").fetchall()
+def lista_solicitudes(conn) -> list[dict]:
     out = []
-    for f in filas:
+    for f in conn.execute("SELECT * FROM solicitudes ORDER BY id DESC").fetchall():
         d = dict(f)
-        try:
-            d["items"] = json.loads(d.get("items") or "[]")
-        except json.JSONDecodeError:
-            d["items"] = []
+        d["n_items"] = conn.execute(
+            "SELECT COUNT(*) AS n FROM solicitud_items WHERE solicitud_id=?",
+            (d["id"],)).fetchone()["n"]
         out.append(d)
     return out
 
 
-def obtener_solicitud(conn: sqlite3.Connection, sid: int) -> dict | None:
+def obtener_solicitud(conn, sid: int) -> dict | None:
     f = conn.execute("SELECT * FROM solicitudes WHERE id=?", (sid,)).fetchone()
     if not f:
         return None
     d = dict(f)
-    try:
-        d["items"] = json.loads(d.get("items") or "[]")
-    except json.JSONDecodeError:
-        d["items"] = []
+    d["items"] = [dict(i) for i in conn.execute(
+        "SELECT * FROM solicitud_items WHERE solicitud_id=? ORDER BY orden, id",
+        (sid,)).fetchall()]
     return d
 
 
-def eliminar_solicitud(conn: sqlite3.Connection, sid: int) -> None:
+def guardar_items_solicitud(conn, sid: int, items: list[dict]) -> None:
+    """Reemplaza los renglones. El importe = precio × cantidad, siempre."""
+    conn.execute("DELETE FROM solicitud_items WHERE solicitud_id=?", (sid,))
+    for orden, it in enumerate(items):
+        descripcion = (it.get("descripcion") or "").strip()
+        if not descripcion:
+            continue
+        try:
+            precio = round(float(it.get("precio") or 0), 4)
+        except (TypeError, ValueError):
+            precio = 0.0
+        try:
+            cantidad = float(it.get("cantidad") or 0)
+        except (TypeError, ValueError):
+            cantidad = 0.0
+        conn.execute(
+            "INSERT INTO solicitud_items (solicitud_id, material_id, descripcion, "
+            "unidad, precio, cantidad, importe, orden) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (sid, it.get("material_id"), descripcion,
+             (it.get("unidad") or "Unidad").strip() or "Unidad",
+             precio, cantidad, round(precio * cantidad, 4), orden))
+    conn.commit()
+
+
+def actualizar_solicitud(conn, sid: int, datos: dict) -> None:
+    conn.execute(
+        "UPDATE solicitudes SET nombre=?, fecha=?, moneda=?, empresa=?, rnc=?, "
+        "solicitado_por=?, correo=?, direccion=? WHERE id=?",
+        ((datos.get("nombre") or "").strip(), (datos.get("fecha") or "").strip(),
+         (datos.get("moneda") or "RD$").strip(), (datos.get("empresa") or "").strip(),
+         (datos.get("rnc") or "").strip(), (datos.get("solicitado_por") or "").strip(),
+         (datos.get("correo") or "").strip(), (datos.get("direccion") or "").strip(),
+         sid))
+    conn.commit()
+
+
+def eliminar_solicitud(conn, sid: int) -> None:
+    conn.execute("DELETE FROM solicitud_items WHERE solicitud_id=?", (sid,))
     conn.execute("DELETE FROM solicitudes WHERE id=?", (sid,))
     conn.commit()

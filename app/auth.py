@@ -83,8 +83,7 @@ MODULOS = (
     ("monitoreo", "Monitoreo"),
     ("reenviar", "Reenviar facturas"),
     ("cotizaciones", "Cotizaciones"),
-    ("presupuestos", "Proyectos y costos"),
-    ("precios", "Inventario de precios"),
+    ("solicitudes", "Solicitud de Cotización"),
     ("telegram", "Conexión Telegram"),
     ("usuarios", "Usuarios"),
     ("eventos", "Actividad"),
@@ -93,7 +92,7 @@ MODULOS = (
 MODULOS_POR_ROL = {
     "admin": {m for m, _ in MODULOS},
     "soporte": {"panel", "facturas", "clientes", "nuevo_cliente", "mapa", "monitoreo", "reenviar",
-                "cotizaciones", "presupuestos", "precios", "telegram"},
+                "cotizaciones", "solicitudes", "telegram"},
     "asesor": {"panel", "clientes", "mapa", "monitoreo"},
 }
 

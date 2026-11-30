@@ -11,6 +11,8 @@
     background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
     display:inline-flex;align-items:center;gap:7px}
   .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .tabla-wrap{overflow-x:auto}
   table{width:100%;border-collapse:collapse;font-size:13px;min-width:680px}
   th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
   th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
@@ -25,7 +27,6 @@
   .aviso{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--ok-bg);color:var(--ok);
     border:1px solid var(--line);font-size:13.5px}
   .vacio{padding:30px;text-align:center;color:var(--muted)}
-  .tabla-wrap{overflow-x:auto}
 </style>
 {% endblock %}
 
@@ -37,24 +38,28 @@
     <div class="barra">
       <div class="crece">
         <b style="font-size:14px">Solicitudes de cotización ({{ solicitudes|length }})</b>
-        <small>Se generan desde un proyecto y van sin precios, para proveedores.</small>
+        <small>Empezá con el nombre y agregá los materiales; al final se imprime el PDF.</small>
       </div>
-      <a class="btn" href="/presupuestos"><i class="bi bi-arrow-left" aria-hidden="true"></i> Proyectos</a>
+      <a class="btn" href="/solicitudes/precios"><i class="bi bi-tags" aria-hidden="true"></i> Precios</a>
+      {% set u = request.state.usuario if request and request.state else None %}
+      {% if u and u.puede_operar %}
+      <a class="btn primario" href="/solicitudes/nueva"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva solicitud</a>
+      {% endif %}
     </div>
 
     {% if solicitudes %}
     <div class="tabla-wrap">
       <table>
-        <thead><tr><th>N.º</th><th>Fecha</th><th>Solicitado por</th><th class="num">Ítems</th><th>Proyecto</th><th></th></tr></thead>
+        <thead><tr><th>Nombre</th><th>N.º</th><th>Fecha</th><th class="num">Ítems</th><th></th></tr></thead>
         <tbody>
         {% for s in solicitudes %}
           <tr>
-            <td><b>{{ s.numero }}</b></td>
+            <td><b>{{ s.nombre or "—" }}</b></td>
+            <td>{{ s.numero }}</td>
             <td>{{ s.fecha or "—" }}</td>
-            <td>{{ s.solicitado_por or "—" }}</td>
-            <td class="num">{{ s['items']|length }}</td>
-            <td>{% if s.presupuesto_id %}#{{ s.presupuesto_id }}{% else %}—{% endif %}</td>
+            <td class="num">{{ s.n_items }}</td>
             <td style="white-space:nowrap">
+              <a class="mini" href="/solicitudes/{{ s.id }}"><i class="bi bi-pencil" aria-hidden="true"></i> Editar</a>
               <a class="mini" href="/solicitudes/{{ s.id }}.pdf" target="_blank" rel="noopener">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</a>
               {% set u = request.state.usuario if request and request.state else None %}
@@ -71,7 +76,7 @@
       </table>
     </div>
     {% else %}
-    <div class="vacio"><b>Sin solicitudes todavía</b>Generá una desde un proyecto con el botón «Solicitud».</div>
+    <div class="vacio"><b>Sin solicitudes todavía</b>Creá la primera con «Nueva solicitud».</div>
     {% endif %}
   </section>
 </div>
