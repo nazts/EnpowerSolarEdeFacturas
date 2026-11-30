@@ -2338,15 +2338,14 @@ def solicitud_editar(request: Request, sid: int):
 @app.post("/solicitudes/{sid:int}")
 def solicitud_actualizar(request: Request, sid: int, nombre: str = Form(""),
                          fecha: str = Form(""), moneda: str = Form("RD$"),
-                         empresa: str = Form(""), rnc: str = Form(""),
                          solicitado_por: str = Form(""), correo: str = Form(""),
                          direccion: str = Form("")):
     requiere_modulo(request, "solicitudes")
     requiere_operador(request)
     with db.sesion() as conn:
         db.actualizar_solicitud(conn, sid, {
-            "nombre": nombre, "fecha": fecha, "moneda": moneda, "empresa": empresa,
-            "rnc": rnc, "solicitado_por": solicitado_por, "correo": correo,
+            "nombre": nombre, "fecha": fecha, "moneda": moneda,
+            "solicitado_por": solicitado_por, "correo": correo,
             "direccion": direccion})
         db.log_evento(conn, "info", f"Solicitud {sid} actualizada")
     return RedirectResponse(f"/solicitudes/{sid}?mensaje=guardado", status_code=303)

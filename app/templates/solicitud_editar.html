@@ -8,6 +8,8 @@
     padding:16px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
   .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
   .campo label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  .fijo{padding:8px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line);
+    color:var(--txt);font-size:13px;font-weight:600}
   input,select,textarea{width:100%;min-width:0;padding:8px 10px;border-radius:9px;
     border:1px solid var(--input-bd,#8A7B5E);background:var(--input-bg,#FFFDF9);color:var(--txt);
     font:inherit;font-size:13px;box-sizing:border-box}
@@ -88,11 +90,11 @@
           <input id="fecha" name="fecha" type="date" value="{{ solicitud.fecha }}">
         </div>
       </div>
-      <details class="datos" {% if not solicitud.empresa and not solicitud.solicitado_por %}open{% endif %}>
+      <details class="datos" {% if not solicitud.solicitado_por and not solicitud.correo and not solicitud.direccion %}open{% endif %}>
         <summary>Datos para el PDF (se llenan al final)</summary>
         <div class="rejilla">
-          <div class="campo"><label>Empresa</label><input name="empresa" type="text" value="{{ solicitud.empresa }}" placeholder="ENPOWER SOLAR SRL"></div>
-          <div class="campo"><label>RNC</label><input name="rnc" type="text" value="{{ solicitud.rnc }}" placeholder="133-77201-9"></div>
+          <div class="campo"><label>Empresa (fija)</label><div class="fijo">{{ solicitud.empresa }}</div></div>
+          <div class="campo"><label>RNC (fijo)</label><div class="fijo">{{ solicitud.rnc }}</div></div>
           <div class="campo"><label>Moneda</label>
             <select name="moneda"><option value="RD$" {% if solicitud.moneda == 'RD$' %}selected{% endif %}>RD$</option>
               <option value="US$" {% if solicitud.moneda == 'US$' %}selected{% endif %}>US$</option></select></div>

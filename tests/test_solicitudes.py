@@ -172,6 +172,25 @@ def test_las_rutas_fijas_no_quedan_tapadas_por_las_dinamicas():
     assert _endpoint("POST", "/solicitudes/precios/3/precio") is dashboard.precio_nuevo
 
 
+def test_empresa_y_rnc_son_fijos_y_el_correo_se_edita(db_path):
+    from app import config
+
+    with db.sesion() as conn:
+        sid = db.crear_solicitud(conn, {"nombre": "X"})
+        s = db.obtener_solicitud(conn, sid)
+    assert s["empresa"] == config.EMPRESA_NOMBRE
+    assert s["rnc"] == config.EMPRESA_RNC
+
+    with db.sesion() as conn:
+        # aunque mandes otros valores, se conservan los fijos
+        db.actualizar_solicitud(conn, sid, {"nombre": "X", "empresa": "OTRA",
+                                            "rnc": "999", "correo": "otro@correo.com"})
+        s = db.obtener_solicitud(conn, sid)
+    assert s["empresa"] == config.EMPRESA_NOMBRE
+    assert s["rnc"] == config.EMPRESA_RNC
+    assert s["correo"] == "otro@correo.com"      # el correo sí se puede cambiar
+
+
 def test_importar_excel_siembra_precios_y_solicitudes(db_path, tmp_path):
     import openpyxl
 

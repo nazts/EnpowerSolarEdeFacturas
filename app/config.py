@@ -53,6 +53,10 @@ PLANTILLA_COTIZACION = BASE_DIR / os.environ.get(
 # Tasa del dólar por defecto para las cotizaciones en USD (se puede cambiar en el formulario)
 TASA_DOLAR = float(os.environ.get("TASA_DOLAR", "60") or 60)
 
+# Datos fijos de la empresa para la Solicitud de Cotización (el correo sí se edita)
+EMPRESA_NOMBRE = os.environ.get("EMPRESA_NOMBRE", "ENPOWER SOLAR SRL")
+EMPRESA_RNC = os.environ.get("EMPRESA_RNC", "1-33-77201-9")
+
 # --- servidor web (panel) ---
 # 127.0.0.1 = solo esta PC | 0.0.0.0 = accesible en la red local
 HOST = os.environ.get("HOST", "127.0.0.1")

@@ -1429,8 +1429,8 @@ def crear_solicitud(conn, datos: dict) -> int:
         "solicitado_por, correo, direccion, estado, creado_por, created_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?, ?)",
         (nombre, numero, (datos.get("fecha") or hoy()).strip(),
-         (datos.get("moneda") or "RD$").strip(), (datos.get("empresa") or "").strip(),
-         (datos.get("rnc") or "").strip(), (datos.get("solicitado_por") or "").strip(),
+         (datos.get("moneda") or "RD$").strip(), config.EMPRESA_NOMBRE,
+         config.EMPRESA_RNC, (datos.get("solicitado_por") or "").strip(),
          (datos.get("correo") or "").strip(), (datos.get("direccion") or "").strip(),
          creado_por, ahora())).lastrowid
     conn.commit()
@@ -1488,8 +1488,8 @@ def actualizar_solicitud(conn, sid: int, datos: dict) -> None:
         "UPDATE solicitudes SET nombre=?, fecha=?, moneda=?, empresa=?, rnc=?, "
         "solicitado_por=?, correo=?, direccion=? WHERE id=?",
         ((datos.get("nombre") or "").strip(), (datos.get("fecha") or "").strip(),
-         (datos.get("moneda") or "RD$").strip(), (datos.get("empresa") or "").strip(),
-         (datos.get("rnc") or "").strip(), (datos.get("solicitado_por") or "").strip(),
+         (datos.get("moneda") or "RD$").strip(), config.EMPRESA_NOMBRE,
+         config.EMPRESA_RNC, (datos.get("solicitado_por") or "").strip(),
          (datos.get("correo") or "").strip(), (datos.get("direccion") or "").strip(),
          sid))
     conn.commit()
