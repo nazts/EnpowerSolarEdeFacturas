@@ -69,8 +69,24 @@ def leer_token(token: str | None) -> int | None:
 
 
 # -------------------------------------------------------------------- usuarios
-ROLES = ("admin", "soporte", "asesor")
+ROLES = ("admin", "soporte", "asesor", "almacen", "contabilidad", "presupuesto", "recepcion")
 ROLES_OPERADOR = ("admin", "soporte")   # pueden correr descargas / exportar
+
+# Nombre visible de cada rol en el panel (menú y lista de usuarios)
+ETIQUETAS_ROL = {
+    "admin": "Administrador",
+    "soporte": "Soporte",
+    "asesor": "Asesor",
+    "almacen": "Almacén",
+    "contabilidad": "Contabilidad",
+    "presupuesto": "Presupuesto",
+    "recepcion": "Recepción",
+}
+
+
+def etiqueta_rol(rol: str) -> str:
+    """Nombre visible del rol (para el menú y la lista de usuarios)."""
+    return ETIQUETAS_ROL.get(rol, rol or "")
 
 
 # Modulos del panel que se pueden habilitar por usuario (el admin los ve todos)
@@ -94,6 +110,10 @@ MODULOS_POR_ROL = {
     "soporte": {"panel", "facturas", "clientes", "nuevo_cliente", "mapa", "monitoreo", "reenviar",
                 "cotizaciones", "solicitudes", "telegram"},
     "asesor": {"panel", "clientes", "mapa", "monitoreo"},
+    "almacen": {"panel", "solicitudes", "clientes", "mapa", "monitoreo"},
+    "contabilidad": {"panel", "facturas", "clientes", "reenviar", "cotizaciones", "mapa", "monitoreo"},
+    "presupuesto": {"panel", "solicitudes", "cotizaciones", "clientes", "mapa", "monitoreo"},
+    "recepcion": {"panel", "clientes", "nuevo_cliente", "cotizaciones", "mapa", "monitoreo"},
 }
 
 

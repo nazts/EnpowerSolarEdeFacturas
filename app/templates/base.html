@@ -295,7 +295,7 @@
     <div class="usuario">
       <div class="avatar">{{ (u.nombre or u.usuario)[:2]|upper if u else "ES" }}</div>
       <div class="usuario-txt">{{ u.nombre or u.usuario if u else "Enpower Solar" }}
-        <small>{% if u %}{% if u.es_admin %}Administrador{% elif u.es_soporte %}Soporte{% else %}Asesor{% endif %}{% endif %}</small>
+        <small>{% if u %}{{ etiqueta_rol(u.rol) }}{% endif %}</small>
       </div>
     </div>
     {% if u %}

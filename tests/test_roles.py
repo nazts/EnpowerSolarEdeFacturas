@@ -59,8 +59,13 @@ def test_propiedades_de_cada_rol():
 
 
 def test_roles_declarados():
-    assert set(auth.ROLES) == {"admin", "soporte", "asesor"}
+    assert set(auth.ROLES) == {"admin", "soporte", "asesor",
+                               "almacen", "contabilidad", "presupuesto", "recepcion"}
     assert set(auth.ROLES_OPERADOR) == {"admin", "soporte"}
+    # todo rol tiene nombre visible y módulos asignados
+    for rol in auth.ROLES:
+        assert auth.etiqueta_rol(rol)
+        assert rol in auth.MODULOS_POR_ROL
 
 
 # ------------------------------------------------------- guardas de las rutas

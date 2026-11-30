@@ -112,9 +112,7 @@
                 {% endif %}
               </td>
               <td data-label="Rol">
-                {% if u.rol == 'admin' %}<span class="pill info">administrador</span>
-                {% elif u.rol == 'soporte' %}<span class="pill info">soporte</span>
-                {% else %}<span class="pill">asesor</span>{% endif %}
+                <span class="pill info">{{ etiqueta_rol(u.rol) }}</span>
                 {% if admin_principal and u.usuario == admin_principal %}<span class="pill ok">principal</span>{% endif %}
               </td>
               <td data-label="Estado">
@@ -165,9 +163,9 @@
           <div>
             <label for="rol">Rol</label>
             <select id="rol" name="rol">
-              <option value="asesor">Asesor</option>
-              <option value="soporte">Soporte</option>
-              <option value="admin">Administrador</option>
+              {% for r in roles %}
+              <option value="{{ r }}">{{ etiqueta_rol(r) }}</option>
+              {% endfor %}
             </select>
           </div>
         </div>

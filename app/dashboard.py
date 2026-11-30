@@ -601,6 +601,8 @@ def _js_version() -> str:
 templates.env.globals["js_version"] = _js_version
 templates.env.globals["dinero"] = _fmt_dinero
 templates.env.globals["moneda_nombre"] = db.nombre_moneda
+templates.env.globals["etiqueta_rol"] = auth.etiqueta_rol
+templates.env.globals["roles"] = auth.ROLES
 
 app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
 
