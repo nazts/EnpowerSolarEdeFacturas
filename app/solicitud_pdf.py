@@ -20,10 +20,9 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, Tabl
 from xml.sax.saxutils import escape
 
 from . import config
-from .cotizacion_pdf import VERDE, _fecha, _registrar_fuentes
+from .cotizacion_pdf import DORADO, VERDE, _fecha, _registrar_fuentes
 
-# Colores del diseño (dorado ligeramente distinto al de cotización, como en la referencia)
-DORADO = colors.HexColor("#B8874A")
+# Colores del diseño (dorado de marca, como en el resto del panel)
 BEIGE_CLARO = colors.Color(0.953, 0.922, 0.882, alpha=0.80)   # #F3EBE1 semitransparente
 FILA_PAR = colors.Color(0.94, 0.95, 0.94, alpha=0.55)         # deja ver la marca de agua
 BORDE_GRIS = colors.HexColor("#CCCCCC")
