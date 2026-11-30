@@ -736,15 +736,16 @@ def guardar_proyecto_inversion(conn, datos: dict) -> int:
     cur = conn.execute(
         "INSERT INTO proyectos_inversion "
         "(codigo, cliente, estado, proyecto, tasa_ref, precio_venta, cobrado, creado_por) "
-        "VALUES (?,?,?,?,?,?,?,?)",
+        "VALUES (?,?,?,?,?,?,?,?) RETURNING id",
         (str(datos.get("codigo") or ""), str(datos.get("cliente") or ""),
          str(datos.get("estado") or "Cotizado / Por Iniciar"),
          str(datos.get("proyecto") or ""), float(datos.get("tasa_ref") or 0),
          float(datos.get("precio_venta") or 0), float(datos.get("cobrado") or 0),
          str(datos.get("creado_por") or "")),
     )
+    fila = cur.fetchone()
     conn.commit()
-    return int(cur.lastrowid or 0)
+    return int(fila["id"]) if fila else 0
 
 
 def guardar_partida(conn, datos: dict) -> None:
