@@ -656,6 +656,14 @@ def lista_cotizaciones(conn, limite: int = 200) -> list[dict]:
     return [_cotizacion_dict(f) for f in filas]
 
 
+def lista_cotizaciones_de(conn, creado_por: str, limite: int = 200) -> list[dict]:
+    """Solo las cotizaciones que creó un usuario (el resto ve las propias)."""
+    filas = conn.execute(
+        """SELECT * FROM cotizaciones WHERE creado_por = ? ORDER BY id DESC LIMIT ?""",
+        (creado_por, limite)).fetchall()
+    return [_cotizacion_dict(f) for f in filas]
+
+
 def guardar_firma(conn, datos: dict) -> int:
     """Registra una firma o sello subido (PNG/JPG) con su posición en el PDF."""
     conn.execute(

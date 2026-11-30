@@ -1217,8 +1217,12 @@ def editar_contrato(request: Request, nic: str, razon_social: str = Form(default
 @app.get("/cotizaciones")
 def cotizaciones_lista(request: Request):
     requiere_modulo(request, "cotizaciones")
+    usuario = usuario_actual(request)
     with db.sesion() as conn:
-        filas = db.lista_cotizaciones(conn)
+        if usuario and usuario.ve_todas_las_cotizaciones:
+            filas = db.lista_cotizaciones(conn)
+        else:
+            filas = db.lista_cotizaciones_de(conn, usuario.usuario if usuario else "")
         numero = db.siguiente_numero_cotizacion(conn)
         try:
             id_guardada = int(request.query_params.get("guardada") or 0)
@@ -1555,6 +1559,15 @@ def _io_imagen(datos: bytes):
         return None
 
 
+def _cotizacion_visible(usuario, cot) -> bool:
+    """admin y gerente ven cualquier cotización; el resto solo la suya."""
+    if not cot:
+        return False
+    if usuario and usuario.ve_todas_las_cotizaciones:
+        return True
+    return bool(usuario) and (cot.get("creado_por") or "") == usuario.usuario
+
+
 @app.get("/cotizaciones/{cotizacion_id}.pdf")
 def cotizaciones_pdf(cotizacion_id: int, request: Request):
     requiere_modulo(request, "cotizaciones")
@@ -1564,6 +1577,8 @@ def cotizaciones_pdf(cotizacion_id: int, request: Request):
         cot = db.obtener_cotizacion(conn, cotizacion_id)
     if not cot:
         raise HTTPException(404, "Esa cotización no existe")
+    if not _cotizacion_visible(usuario_actual(request), cot):
+        raise HTTPException(403, "No tienes permiso para ver esta cotización")
     pdf = cotizacion_pdf.generar(cot)
     nombre = f"Cotizacion {cot['numero']} {cot.get('cliente_nombre') or ''}".strip()
     nombre = re.sub(r"[^A-Za-z0-9 ._-]", "", nombre)[:80] + ".pdf"
@@ -1584,6 +1599,8 @@ def cotizaciones_hoja(cotizacion_id: int, request: Request):
         cot = db.obtener_cotizacion(conn, cotizacion_id)
     if not cot:
         raise HTTPException(404, "Esa cotización no existe")
+    if not _cotizacion_visible(usuario_actual(request), cot):
+        raise HTTPException(403, "No tienes permiso para ver esta cotización")
     # sin firma: la hoja tal como quedaría para ubicarla encima
     pdf = cotizacion_pdf.generar({**cot, "firma_imagen": None,
                                   "firma_x": None, "firma_y": None})
@@ -1603,6 +1620,8 @@ def cotizaciones_firmar_form(request: Request, cotizacion_id: int):
         firmas = _con_borde(db.lista_firmas(conn))
     if not cot:
         raise HTTPException(404, "Esa cotización no existe")
+    if not _cotizacion_visible(usuario_actual(request), cot):
+        raise HTTPException(403, "No tienes permiso para ver esta cotización")
     ancho, alto = _medidas_hoja()
     return templates.TemplateResponse(request, "cotizacion_firmar.html", {
         "activo": "cotizaciones", "cotizacion": cot, "firmas": firmas,
@@ -1654,8 +1673,11 @@ async def cotizaciones_firmar(request: Request, cotizacion_id: int):
             y = min(max(y, 4.0), max(alto_hoja - alto_img - 4, 4.0))
 
     with db.sesion() as conn:
-        if not db.obtener_cotizacion(conn, cotizacion_id):
+        cot = db.obtener_cotizacion(conn, cotizacion_id)
+        if not cot:
             raise HTTPException(404, "Esa cotización no existe")
+        if not _cotizacion_visible(usuario_actual(request), cot):
+            raise HTTPException(403, "No tienes permiso para ver esta cotización")
         db.firmar_cotizacion(conn, cotizacion_id, firma_id, x, y, ancho_img)
         if firma_id and x is not None and y is not None:
             detalle = f"No. {cotizacion_id} · x={x:.1f} y={y:.1f} ancho={ancho_img:.1f} pt"
@@ -1682,6 +1704,8 @@ async def cotizaciones_nota(cotizacion_id: int, request: Request):
         cot = db.obtener_cotizacion(conn, cotizacion_id)
         if cot is None:
             raise HTTPException(404, "Esa cotización no existe")
+        if not _cotizacion_visible(usuario_actual(request), cot):
+            raise HTTPException(403, "No tienes permiso para ver esta cotización")
         db.anotar_cotizacion(conn, cotizacion_id, nota)
         db.log_evento(conn, "info", f"Cotización {cot['numero']} anotada",
                       nota[:200] if nota else "sin nota")
@@ -1695,6 +1719,8 @@ def cotizaciones_eliminar(cotizacion_id: int, request: Request):
         cot = db.obtener_cotizacion(conn, cotizacion_id)
         if cot is None:
             raise HTTPException(404, "Esa cotización no existe")
+        if not _cotizacion_visible(usuario_actual(request), cot):
+            raise HTTPException(403, "No tienes permiso para ver esta cotización")
         db.eliminar_cotizacion(conn, cotizacion_id)
         db.log_evento(conn, "aviso", f"Cotización {cot['numero']} eliminada")
     return RedirectResponse("/cotizaciones?mensaje=eliminada", status_code=303)

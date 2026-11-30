@@ -135,6 +135,40 @@ def test_requiere_modulo_corta_el_acceso(monkeypatch):
     assert excinfo.value.status_code == 403
 
 
+# ----------------------------------------- cotizaciones: solo el dueño las ve
+def test_cada_usuario_ve_solo_sus_cotizaciones(db_path):
+    datos = cotizacion_pdf.calcular(_cotizacion()["items"], 4.5)
+    with db.sesion() as c:
+        db.guardar_cotizacion(c, {**datos, "numero": "000090", "fecha": "2026-11-17",
+                                  "creado_por": "ana"})
+        db.guardar_cotizacion(c, {**datos, "numero": "000091", "fecha": "2026-11-17",
+                                  "creado_por": "pedro"})
+
+    with db.sesion() as c:
+        assert [x["creado_por"] for x in db.lista_cotizaciones_de(c, "ana")] == ["ana"]
+        assert [x["creado_por"] for x in db.lista_cotizaciones_de(c, "pedro")] == ["pedro"]
+
+
+def test_admin_y_gerente_ven_cotizaciones_ajenas():
+    admin = auth.Usuario(id=1, usuario="a", nombre="A", rol="admin", activo=1)
+    gerente = auth.Usuario(id=2, usuario="g", nombre="G", rol="gerente", activo=1)
+    soporte = auth.Usuario(id=3, usuario="s", nombre="S", rol="soporte", activo=1)
+    asesor = auth.Usuario(id=4, usuario="x", nombre="X", rol="asesor", activo=1)
+
+    ajena = {"creado_por": "ana"}
+
+    assert admin.ve_todas_las_cotizaciones
+    assert gerente.ve_todas_las_cotizaciones
+    assert not soporte.ve_todas_las_cotizaciones
+
+    assert dashboard._cotizacion_visible(admin, ajena)
+    assert dashboard._cotizacion_visible(gerente, ajena)
+    assert not dashboard._cotizacion_visible(soporte, ajena)
+    assert dashboard._cotizacion_visible(soporte, {"creado_por": "s"})   # la suya sí
+    assert not dashboard._cotizacion_visible(asesor, ajena)
+    assert not dashboard._cotizacion_visible(None, ajena)
+
+
 def test_inicio_para_lleva_al_primer_modulo():
     u = auth.Usuario(id=6, usuario="p", nombre="P", rol="asesor", activo=1,
                      modulos="cotizaciones")

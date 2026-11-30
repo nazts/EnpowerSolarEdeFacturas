@@ -69,12 +69,13 @@ def leer_token(token: str | None) -> int | None:
 
 
 # -------------------------------------------------------------------- usuarios
-ROLES = ("admin", "soporte", "asesor", "almacen", "contabilidad", "presupuesto", "recepcion")
-ROLES_OPERADOR = ("admin", "soporte")   # pueden correr descargas / exportar
+ROLES = ("admin", "gerente", "soporte", "asesor", "almacen", "contabilidad", "presupuesto", "recepcion")
+ROLES_OPERADOR = ("admin", "gerente", "soporte")   # pueden correr descargas / exportar
 
 # Nombre visible de cada rol en el panel (menú y lista de usuarios)
 ETIQUETAS_ROL = {
     "admin": "Administrador",
+    "gerente": "Gerente",
     "soporte": "Soporte",
     "asesor": "Asesor",
     "almacen": "Almacén",
@@ -110,6 +111,7 @@ MODULOS_POR_ROL = {
     "soporte": {"panel", "facturas", "clientes", "nuevo_cliente", "mapa", "monitoreo", "reenviar",
                 "cotizaciones", "solicitudes", "telegram"},
     "asesor": {"panel", "clientes", "mapa", "monitoreo"},
+    "gerente": {m for m, _ in MODULOS} - {"usuarios", "eventos", "papelera"},
     "almacen": {"panel", "solicitudes", "clientes", "mapa", "monitoreo"},
     "contabilidad": {"panel", "facturas", "clientes", "reenviar", "cotizaciones", "mapa", "monitoreo"},
     "presupuesto": {"panel", "solicitudes", "cotizaciones", "clientes", "mapa", "monitoreo"},
@@ -150,8 +152,17 @@ class Usuario:
         return self.rol == "soporte"
 
     @property
+    def es_gerente(self) -> bool:
+        return self.rol == "gerente"
+
+    @property
+    def ve_todas_las_cotizaciones(self) -> bool:
+        """admin y gerente ven todas las cotizaciones; el resto solo las suyas."""
+        return self.es_admin or self.es_gerente
+
+    @property
     def puede_operar(self) -> bool:
-        """admin y soporte pueden lanzar corridas y exportar; el asesor no."""
+        """admin, gerente y soporte pueden lanzar corridas y exportar."""
         return self.rol in ROLES_OPERADOR
 
 
