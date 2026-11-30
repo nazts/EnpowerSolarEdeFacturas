@@ -1308,7 +1308,7 @@ def lista_catalogo(conn: sqlite3.Connection, solo_activos: bool = False) -> list
     sql = "SELECT * FROM catalogo_materiales"
     if solo_activos:
         sql += " WHERE activo = 1"
-    return [dict(f) for f in conn.execute(sql + " ORDER BY nombre COLLATE NOCASE").fetchall()]
+    return [dict(f) for f in conn.execute(sql + " ORDER BY LOWER(nombre)").fetchall()]
 
 
 def buscar_catalogo(conn: sqlite3.Connection, texto: str) -> list[dict]:
