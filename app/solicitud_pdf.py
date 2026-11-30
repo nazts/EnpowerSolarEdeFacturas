@@ -1,9 +1,10 @@
-"""PDF de la Solicitud de Cotización, sobre la plantilla de la empresa.
+"""PDF de la Solicitud de Cotización, sobre la plantilla «PIE DE PÁGINA.pdf».
 
-Reutiliza la plantilla del módulo de cotizaciones (logo, marca de agua y pie) y
-dibuja encima el contenido con reportlab: encabezado (título, folio, datos de la
-empresa) y la tabla de ítems del formato del Excel — Ítem / ID / Descripción /
-Unidad / Cant., **sin precios** (es una RFQ para proveedores).
+Sigue el diseño de referencia: título y subtítulo alineados a la derecha (para
+respetar el logo), bloque de folio a la izquierda, datos de la empresa a la
+derecha, y la tabla Ítem / ID / Descripción / Unidad / Cant. con las filas pares
+en un tono translúcido para que la marca de agua de la plantilla se vea debajo.
+Tipografía de marca (Archivo) y verde de marca en vez de Helvetica/#223828.
 """
 from __future__ import annotations
 
@@ -11,144 +12,138 @@ import io
 
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib import colors
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen import canvas
+from reportlab.platypus import Paragraph, Table, TableStyle
 
 from . import config
-from .cotizacion_pdf import (MARGEN, TEXTO, TENUE, VERDE, _fecha,
-                             _registrar_fuentes)
+from .cotizacion_pdf import MARGEN, TENUE, VERDE, _fecha, _registrar_fuentes
 
-Y_LIMITE = 100              # por debajo empieza el pie de la plantilla
-Y_TITULO = 706
-Y_SUB = 690
-Y_FOLIO = 656
-Y_TABLA_TITULO = 540
-
-GRIS = colors.HexColor("#BFC8C2")
-GRIS_FILA = colors.HexColor("#F4F0E6")
+# tono translúcido de las filas pares: deja ver la marca de agua debajo
+FILA_PAR = colors.Color(0.92, 0.90, 0.85, alpha=0.45)
+GRIS_LINEA = colors.HexColor("#CCCCCC")
 
 
-def _encabezado(c: canvas.Canvas, s: dict, ancho: float) -> None:
-    centro = ancho / 2
-    c.setFont("Archivo-Semi", 17)
+def _encabezado(c: canvas.Canvas, s: dict, width: float, height: float) -> None:
+    c.setFont("Archivo-Semi", 14)
     c.setFillColor(VERDE)
-    c.drawCentredString(centro, Y_TITULO, "SOLICITUD DE COTIZACIÓN")
-    c.setFont("Archivo", 8.5)
-    c.drawCentredString(centro, Y_SUB, "DEPARTAMENTO DE COMPRAS")
-
-    c.setFillColor(TENUE)
-    c.setFont("Archivo-Semi", 8.5)
-    c.drawString(MARGEN, Y_FOLIO, "N.º Solicitud:")
-    c.drawString(MARGEN, Y_FOLIO - 16, "Fecha:")
-    c.drawString(MARGEN, Y_FOLIO - 32, "Moneda:")
-    c.setFillColor(TEXTO)
+    c.drawRightString(width - 45, height - 65, "SOLICITUD DE COTIZACIÓN")
     c.setFont("Archivo", 9)
-    c.drawString(MARGEN + 74, Y_FOLIO, s.get("numero") or "—")
-    c.drawString(MARGEN + 74, Y_FOLIO - 16, _fecha(s.get("fecha")))
-    c.drawString(MARGEN + 74, Y_FOLIO - 32, s.get("moneda") or "RD$")
+    c.setFillColor(TENUE)
+    c.drawRightString(width - 45, height - 80, "DEPARTAMENTO DE COMPRAS")
 
-    x = MARGEN + 220
-    etiquetas = [("Empresa:", s.get("empresa")), ("RNC:", s.get("rnc")),
-                 ("Solicitado por:", s.get("solicitado_por")),
-                 ("Correo:", s.get("correo")), ("Dirección:", s.get("direccion"))]
-    for i, (etq, val) in enumerate(etiquetas):
-        yy = Y_FOLIO - 16 * i
+    y_info = height - 175
+    # folio (izquierda)
+    c.setFont("Archivo-Semi", 8.5)
+    c.setFillColor(TENUE)
+    c.drawString(MARGEN, y_info, "N.º Solicitud:")
+    c.drawString(MARGEN, y_info - 16, "Fecha:")
+    c.drawString(MARGEN, y_info - 32, "Moneda:")
+    c.setFont("Archivo", 8.5)
+    c.setFillColor(colors.black)
+    c.drawString(125, y_info, s.get("numero") or "—")
+    c.drawString(125, y_info - 16, _fecha(s.get("fecha")))
+    c.drawString(125, y_info - 32, s.get("moneda") or "RD$")
+
+    # datos de la empresa (derecha)
+    x_lbl, x_val = 300, 370
+    datos = [("Empresa:", s.get("empresa")), ("RNC:", s.get("rnc")),
+             ("Solicitado por:", s.get("solicitado_por")), ("Correo:", s.get("correo")),
+             ("Dirección:", s.get("direccion"))]
+    for i, (etq, val) in enumerate(datos):
+        yy = y_info - 16 * i
         c.setFont("Archivo-Semi", 8.5)
         c.setFillColor(TENUE)
-        c.drawString(x, yy, etq)
-        c.setFont("Archivo", 9)
-        c.setFillColor(TEXTO)
-        c.drawString(x + 66, yy, val or "—")
+        c.drawString(x_lbl, yy, etq)
+        c.setFont("Archivo", 8.5)
+        c.setFillColor(colors.black)
+        c.drawString(x_val, yy, val or "—")
 
 
-def _dibujar_tabla(c: canvas.Canvas, items: list[dict], ancho: float,
-                   y: float) -> list[dict]:
-    """Dibuja el encabezado y tantas filas como quepan; devuelve lo que sobra."""
-    c.setFont("Archivo-Semi", 9.5)
-    c.setFillColor(VERDE)
-    c.drawString(MARGEN, y, "DETALLE DE MATERIALES O EQUIPOS SOLICITADOS")
-    y -= 16
-
-    ancho_tabla = ancho - 2 * MARGEN
-    col_item, col_id, col_unidad, col_cant = 34, 44, 78, 58
-    col_desc = ancho_tabla - col_item - col_id - col_unidad - col_cant
-    x_desc = MARGEN + col_item + col_id
-
-    def fila_header():
-        c.setFillColor(VERDE)
-        c.rect(MARGEN, y, ancho_tabla, 16, stroke=0, fill=1)
-        c.setFont("Archivo-Semi", 8.5)
-        c.setFillColor(colors.white)
-        c.drawString(MARGEN + 4, y + 4, "Ítem")
-        c.drawString(MARGEN + col_item + 4, y + 4, "ID")
-        c.drawString(x_desc + 4, y + 4, "Descripción del material o equipo")
-        c.drawString(MARGEN + col_item + col_id + col_desc + 4, y + 4, "Unidad")
-        c.drawRightString(MARGEN + ancho_tabla - 4, y + 4, "Cant.")
-
-    fila_header()
-    y -= 18
-
-    c.setFont("Archivo", 8.5)
-    c.setFillColor(TEXTO)
-    sobrante: list[dict] = []
+def _tabla(items: list[dict], width: float) -> Table:
+    estilo_desc = ParagraphStyle("sd", fontName="Archivo", fontSize=8, leading=10.5)
+    filas = [["Ítem", "ID", "Descripción del material o equipo", "Unidad", "Cant."]]
     for n, it in enumerate(items, 1):
-        desc = it.get("descripcion") or "—"
-        trozos = simpleSplit(desc, "Archivo", 8.5, col_desc - 8)
-        alto_fila = max(15, 12 * len(trozos) + 4)
-        if y - alto_fila < Y_LIMITE:
-            sobrante.extend(items[n - 1:])
-            break
-        if n % 2 == 0:
-            c.setFillColor(GRIS_FILA)
-            c.rect(MARGEN, y - alto_fila + 4, ancho_tabla, alto_fila, stroke=0, fill=1)
-            c.setFillColor(TEXTO)
-        c.drawString(MARGEN + 4, y - 9, str(n))
-        c.drawString(MARGEN + col_item + 4, y - 9, str(it.get("material_id") or ""))
-        for i, linea in enumerate(trozos):
-            c.drawString(x_desc + 4, y - 9 - 12 * i, linea)
-        c.drawString(MARGEN + col_item + col_id + col_desc + 4, y - 9,
-                     it.get("unidad") or "Unidad")
-        c.drawRightString(MARGEN + ancho_tabla - 4, y - 9, _num(it.get("cantidad")))
-        c.setStrokeColor(GRIS)
-        c.setLineWidth(0.4)
-        c.line(MARGEN, y - alto_fila + 4, MARGEN + ancho_tabla, y - alto_fila + 4)
-        y -= alto_fila
-    return sobrante
+        filas.append([str(n), str(it.get("material_id") or ""),
+                      Paragraph(it.get("descripcion") or "—", estilo_desc),
+                      it.get("unidad") or "Unidad", _num(it.get("cantidad"))])
+    col_widths = [35, 35, width - 280, 65, 45]
+    tabla = Table(filas, colWidths=col_widths, repeatRows=1)
+    tabla.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), VERDE),
+        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+        ("FONTNAME", (0, 0), (-1, 0), "Archivo-Semi"),
+        ("FONTSIZE", (0, 0), (-1, 0), 8.5),
+        ("FONTNAME", (0, 1), (-1, -1), "Archivo"),
+        ("FONTSIZE", (0, 1), (-1, -1), 8),
+        ("ALIGN", (4, 0), (4, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, FILA_PAR]),
+        ("LINEBELOW", (0, 1), (-1, -1), 0.5, GRIS_LINEA),
+        ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+    ]))
+    return tabla
 
 
 def generar(s: dict) -> bytes:
     _registrar_fuentes()
     ruta = str(config.PLANTILLA_COTIZACION)
-    base = PdfReader(ruta).pages[0]
-    ancho = float(base.mediabox.width)
-    alto = float(base.mediabox.height)
+    plantilla = PdfReader(ruta)
+    base = plantilla.pages[0]
+    width = float(base.mediabox.width)
+    height = float(base.mediabox.height)
 
     items = s.get("items") or []
-    capas: list[io.BytesIO] = []
+    tabla = _tabla(items, width)
+    y_tabla_titulo = height - 275
+    y_tabla_fin = y_tabla_titulo - 8
+
+    capas: list[tuple[canvas.Canvas, io.BytesIO]] = []
 
     def nueva() -> canvas.Canvas:
         buf = io.BytesIO()
-        capas.append(buf)
-        return canvas.Canvas(buf, pagesize=(ancho, alto))
+        c = canvas.Canvas(buf, pagesize=(width, height))
+        capas.append((c, buf))
+        return c
 
     capa = nueva()
-    _encabezado(capa, s, ancho)
-    resto = items
-    y = Y_TABLA_TITULO
+    _encabezado(capa, s, width, height)
+    capa.setFont("Archivo-Semi", 9.5)
+    capa.setFillColor(VERDE)
+    capa.drawString(MARGEN, y_tabla_titulo, "DETALLE DE MATERIALES O EQUIPOS SOLICITADOS")
+
+    resto = tabla
+    y = y_tabla_fin
     while True:
-        resto = _dibujar_tabla(capa, resto, ancho, y)
-        if not resto:
+        alto_total = resto.wrapOn(capa, width - 2 * MARGEN, y - MARGEN)[1]
+        if alto_total <= y - MARGEN:
+            resto.drawOn(capa, MARGEN, y - alto_total)
+            break
+        partes = resto.split(width - 2 * MARGEN, y - MARGEN)
+        if not partes:
+            resto.drawOn(capa, MARGEN, MARGEN)
+            break
+        parte = partes[0]
+        resto = partes[1] if len(partes) > 1 else None
+        alto_parte = parte.wrapOn(capa, width - 2 * MARGEN, y - MARGEN)[1]
+        parte.drawOn(capa, MARGEN, y - alto_parte)
+        if resto is None:
             break
         capa.showPage()
         capa = nueva()
-        y = Y_TABLA_TITULO
+        y = height - 130      # debajo del logo en las hojas que continúan
+
     capa.showPage()
-    capa.save()
+    for c, _b in capas:
+        c.save()
 
     escritor = PdfWriter()
-    for buf in capas:
+    for _c, buf in capas:
         buf.seek(0)
-        escritor.append(PdfReader(ruta))
+        escritor.append(plantilla)
         escritor.pages[-1].merge_page(PdfReader(buf).pages[0])
     salida = io.BytesIO()
     escritor.write(salida)

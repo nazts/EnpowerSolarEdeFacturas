@@ -141,3 +141,40 @@ def test_los_modulos_estan_registrados():
     assert "presupuestos" not in claves and "precios" not in claves
     assert "solicitudes" in auth.MODULOS_POR_ROL["soporte"]
     assert "solicitudes" not in auth.MODULOS_POR_ROL["asesor"]
+
+
+def test_importar_excel_siembra_precios_y_solicitudes(db_path, tmp_path):
+    import openpyxl
+
+    from app import gestion_import
+
+    ruta = tmp_path / "gestion.xlsx"
+    wb = openpyxl.Workbook()
+    precios = wb.active
+    precios.title = "PRECIOS"
+    precios.append(["NOMBRE", "B", "C", "D", "E", "F"])
+    precios.append(["PANEL BIFACIAL 590W", 45.77, 8.24, 54.01, 1.18, 54.01])
+    precios.append(["TORNILLO", 8.05, 1.45, 9.5, 1.18, 9.5])
+    cliente = wb.create_sheet("ALEX CARNICERIA")
+    cliente.cell(2, 1, "GESTION DE COSTOS")
+    for c, v in ((1, "MATERIALES"), (2, "PRECIO"), (3, "CANT"), (4, "IMPORTE"),
+                 (6, "EQUIPOS"), (7, "PRECIO"), (8, "CANT"), (9, "IMPORTE")):
+        cliente.cell(3, c, v)
+    cliente.cell(4, 1, "TORNILLO"); cliente.cell(4, 2, 9.5); cliente.cell(4, 3, 48)
+    cliente.cell(4, 6, "PANEL BIFACIAL 590W"); cliente.cell(4, 7, 54.01)
+    cliente.cell(4, 8, 27)
+    wb.save(ruta)
+
+    with db.sesion() as conn:
+        res = gestion_import.importar(conn, ruta)
+        materiales = db.lista_materiales(conn)
+        solicitudes = db.lista_solicitudes(conn)
+    assert res["precios"] == 2
+    assert res["solicitudes"] == 1
+    assert {m["nombre"] for m in materiales} == {"PANEL BIFACIAL 590W", "TORNILLO"}
+    assert solicitudes[0]["nombre"] == "ALEX CARNICERIA"
+    assert solicitudes[0]["n_items"] == 2
+    # los renglones quedan enlazados al material del inventario
+    with db.sesion() as conn:
+        s = db.obtener_solicitud(conn, solicitudes[0]["id"])
+    assert s["items"][0]["material_id"] is not None
