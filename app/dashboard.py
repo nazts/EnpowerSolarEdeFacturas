@@ -1393,7 +1393,7 @@ def inversion_detalle(request: Request, pid: int):
         tasa = db.tasa_referencia(conn)
     return templates.TemplateResponse(request, "inversion_detalle.html", {
         "activo": "inversiones", "p": proy, "partidas": partidas,
-        "tasa": tasa, "rubros": db.RUBROS_INVERSION,
+        "tasa": tasa, "rubros": db.RUBROS_INVERSION, "estados": db.ESTADOS_PROYECTO,
     })
 
 
@@ -1421,12 +1421,27 @@ def inversion_partida_eliminar(request: Request, pid: int, partida_id: int):
     return RedirectResponse(f"/inversiones/{pid}", status_code=303)
 
 
+@app.post("/inversiones/{pid}/editar")
+async def inversion_editar_guardar(request: Request, pid: int):
+    requiere_modulo(request, "inversiones")
+    requiere_editar(request, "inversiones")
+    form = await request.form()
+    with db.sesion() as conn:
+        db.actualizar_proyecto_inversion(conn, pid, {
+            "codigo": form.get("codigo"), "cliente": form.get("cliente"),
+            "estado": form.get("estado"), "proyecto": form.get("proyecto"),
+            "tasa_ref": _num(form.get("tasa_ref")),
+            "precio_venta": _num(form.get("precio_venta")),
+            "cobrado": _num(form.get("cobrado")),
+        })
+        db.log_evento(conn, "info", f"Proyecto de inversión {pid} editado")
+    return RedirectResponse(f"/inversiones/{pid}?mensaje=guardado", status_code=303)
+
+
 @app.post("/inversiones/{pid}/eliminar")
 def inversion_eliminar(request: Request, pid: int):
     requiere_modulo(request, "inversiones")
-    usuario = usuario_actual(request)
-    if not (usuario and usuario.es_admin):
-        raise HTTPException(403, "Solo el administrador puede eliminar un proyecto")
+    requiere_editar(request, "inversiones")
     with db.sesion() as conn:
         db.eliminar_proyecto_inversion(conn, pid)
     return RedirectResponse("/inversiones?mensaje=eliminado", status_code=303)

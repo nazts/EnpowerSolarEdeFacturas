@@ -124,6 +124,14 @@
             <td class="num" data-label="Por cobrar">{{ dinero(p.por_cobrar, 'USD') }}</td>
             <td data-label="">
               <a class="btn mini" href="/inversiones/{{ p.id }}">Abrir</a>
+              {% set u = request.state.usuario if request and request.state else None %}
+              {% if u and u.puede_editar('inversiones') %}
+              <form class="en-linea" method="post" action="/inversiones/{{ p.id }}/eliminar"
+                    onsubmit="return confirm('¿Eliminar {{ p.codigo }} — {{ p.cliente }}?')">
+                <button class="btn mini peligro" type="submit" aria-label="Eliminar">
+                  <i class="bi bi-trash" aria-hidden="true"></i></button>
+              </form>
+              {% endif %}
             </td>
           </tr>
         {% endfor %}

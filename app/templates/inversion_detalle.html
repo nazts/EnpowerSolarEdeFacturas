@@ -74,7 +74,58 @@
     {% elif p.estado_cobro == 'Sin venta' %}<span class="pildora">Sin venta</span>
     {% else %}<span class="pildora">Sin cobrar</span>{% endif %}
     <a class="btn" href="/inversiones"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</a>
+    {% set u = request.state.usuario if request and request.state else None %}
+    {% if u and u.puede_editar('inversiones') %}
+    <form method="post" action="/inversiones/{{ p.id }}/eliminar"
+          onsubmit="return confirm('¿Eliminar {{ p.codigo }} — {{ p.cliente }}?')" style="display:inline">
+      <button class="btn peligro" type="submit"><i class="bi bi-trash" aria-hidden="true"></i> Eliminar</button>
+    </form>
+    {% endif %}
   </div>
+
+  {% set u = request.state.usuario if request and request.state else None %}
+  {% if u and u.puede_editar('inversiones') %}
+  <details class="agregar" style="margin-bottom:16px">
+    <summary><i class="bi bi-pencil" aria-hidden="true"></i> Editar proyecto</summary>
+    <div class="cuerpo">
+      <form class="rejilla" method="post" action="/inversiones/{{ p.id }}/editar">
+        <div class="campo c2">
+          <label for="e_codigo">Código</label>
+          <input id="e_codigo" name="codigo" value="{{ p.codigo }}">
+        </div>
+        <div class="campo c4">
+          <label for="e_cliente">Cliente</label>
+          <input id="e_cliente" name="cliente" value="{{ p.cliente }}">
+        </div>
+        <div class="campo c3">
+          <label for="e_estado">Estado de obra</label>
+          <select id="e_estado" name="estado">
+            {% for e in estados %}<option value="{{ e }}" {% if e == p.estado %}selected{% endif %}>{{ e }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="campo c3">
+          <label for="e_proyecto">Proyecto</label>
+          <input id="e_proyecto" name="proyecto" value="{{ p.proyecto }}">
+        </div>
+        <div class="campo c2">
+          <label for="e_tasa">Tasa ref. (RD$ por US$ 1)</label>
+          <input id="e_tasa" name="tasa_ref" value="{{ p.tasa_ref }}" inputmode="decimal">
+        </div>
+        <div class="campo c2">
+          <label for="e_venta">Precio venta (USD)</label>
+          <input id="e_venta" name="precio_venta" value="{{ p.precio_venta }}" inputmode="decimal">
+        </div>
+        <div class="campo c2">
+          <label for="e_cobrado">Cobrado (USD)</label>
+          <input id="e_cobrado" name="cobrado" value="{{ p.cobrado }}" inputmode="decimal">
+        </div>
+        <div class="campo c12" style="flex-direction:row;align-items:center;gap:10px">
+          <button class="btn primario" type="submit"><i class="bi bi-check-lg" aria-hidden="true"></i> Guardar cambios</button>
+        </div>
+      </form>
+    </div>
+  </details>
+  {% endif %}
 
   <div class="kpis">
     <div class="kpi">

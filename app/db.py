@@ -764,6 +764,19 @@ def guardar_proyecto_inversion(conn, datos: dict) -> int:
     return int(fila["id"]) if fila else 0
 
 
+def actualizar_proyecto_inversion(conn, pid: int, datos: dict) -> None:
+    conn.execute(
+        "UPDATE proyectos_inversion SET codigo=?, cliente=?, estado=?, proyecto=?, "
+        "tasa_ref=?, precio_venta=?, cobrado=? WHERE id=?",
+        (str(datos.get("codigo") or ""), str(datos.get("cliente") or ""),
+         str(datos.get("estado") or "Cotizado / Por Iniciar"),
+         str(datos.get("proyecto") or ""), float(datos.get("tasa_ref") or 0),
+         float(datos.get("precio_venta") or 0), float(datos.get("cobrado") or 0),
+         int(pid)),
+    )
+    conn.commit()
+
+
 def guardar_partida(conn, datos: dict) -> None:
     cantidad = float(datos.get("cantidad") or 0)
     unitario = float(datos.get("costo_unitario") or 0)
