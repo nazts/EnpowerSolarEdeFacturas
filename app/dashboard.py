@@ -228,6 +228,15 @@ def requiere_operador(request: Request) -> None:
         raise HTTPException(403, "Hace falta rol soporte o administrador")
 
 
+def requiere_editar(request: Request, modulo: str) -> None:
+    """Para crear/modificar/eliminar en un módulo: admin, operador o marcado a mano."""
+    usuario = usuario_actual(request)
+    if not usuario:
+        raise HTTPException(401, "Sesión no iniciada")
+    if not usuario.puede_editar(modulo):
+        raise HTTPException(403, f"Tu usuario no puede modificar el módulo «{modulo}»")
+
+
 def usuario_actual(request: Request) -> auth.Usuario | None:
     if getattr(request.state, "usuario", None):
         return request.state.usuario
@@ -430,7 +439,8 @@ def mi_clave(request: Request, actual: str = Form(...), nueva: str = Form(...),
 def usuarios_crear(request: Request, usuario_nuevo: str = Form(...),
                    password: str = Form(...), nombre: str = Form(default=""),
                    rol: str = Form(default="asesor"),
-                   modulos: list[str] = Form(default=[])):
+                   modulos: list[str] = Form(default=[]),
+                   modulos_editar: list[str] = Form(default=[])):
     actual = usuario_actual(request)
     if not actual or not actual.es_admin:
         raise HTTPException(403, "Solo un administrador puede crear usuarios")
@@ -447,16 +457,19 @@ def usuarios_crear(request: Request, usuario_nuevo: str = Form(...),
         if auth.existe_usuario(conn, nombre_usuario):
             raise HTTPException(409, "Ese usuario ya existe")
         elegidos = [m for m in (modulos if isinstance(modulos, list) else []) if m]
+        editables = [m for m in (modulos_editar if isinstance(modulos_editar, list) else []) if m]
         auth.crear_usuario(conn, nombre_usuario, password, nombre, rol,
-                           modulos=",".join(elegidos))
+                           modulos=",".join(elegidos),
+                           modulos_editar=",".join(editables))
         db.log_evento(conn, "info", f"Usuario {usuario_nuevo} creado por {actual.usuario}")
     return RedirectResponse("/usuarios", status_code=303)
 
 
 @app.post("/usuarios/{usuario_id}/modulos")
 def usuarios_modulos(usuario_id: int, request: Request,
-                     modulos: list[str] = Form(default=[])):
-    """El admin elige que modulos ve cada usuario."""
+                     modulos: list[str] = Form(default=[]),
+                     modulos_editar: list[str] = Form(default=[])):
+    """El admin elige que modulos ve cada usuario y en cuáles puede editar."""
     actual = usuario_actual(request)
     if not actual or not actual.es_admin:
         raise HTTPException(403, "Solo un administrador puede cambiar los módulos")
@@ -467,8 +480,9 @@ def usuarios_modulos(usuario_id: int, request: Request,
         if es_admin_principal(fila.usuario) and fila.rol != "admin":
             raise HTTPException(400, "El administrador principal no se puede limitar")
         elegidos = sorted({m for m in (modulos if isinstance(modulos, list) else []) if m})
-        conn.execute("UPDATE usuarios SET modulos = ? WHERE id = ?",
-                     (",".join(elegidos), usuario_id))
+        editables = sorted({m for m in (modulos_editar if isinstance(modulos_editar, list) else []) if m})
+        conn.execute("UPDATE usuarios SET modulos = ?, modulos_editar = ? WHERE id = ?",
+                     (",".join(elegidos), ",".join(editables), usuario_id))
         conn.commit()
         db.log_evento(conn, "info", f"Módulos de {fila.usuario} actualizados",
                       ", ".join(elegidos) or "(por rol)")
@@ -523,7 +537,7 @@ def proyectos_crear(request: Request, nic: str, nombre: str = Form(default=""),
                     capacidad_bateria: str = Form(default=""),
                     fecha_instalacion: str = Form(default=""), asesor: str = Form(default=""),
                     notas: str = Form(default="")):
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     with db.sesion() as conn:
         if db.obtener_contrato(conn, nic) is None:
             raise HTTPException(404, "Ese NIC no está registrado")
@@ -543,7 +557,7 @@ def proyectos_crear(request: Request, nic: str, nombre: str = Form(default=""),
 @app.post("/proyectos/{proyecto_id}/tipo")
 def proyectos_cambiar_tipo(proyecto_id: int, request: Request, tipo: str = Form(default="")):
     """Cambia el tipo de proyecto (residencial, comercial, …). Es libre, se edita acá."""
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     with db.sesion() as conn:
         nic = db.cambiar_tipo_proyecto(conn, proyecto_id, tipo)
         if not nic:
@@ -931,7 +945,7 @@ def clientes(request: Request, q: str = ""):
 
 @app.get("/clientes/nuevo")
 def cliente_nuevo(request: Request):
-    requiere_operador(request)
+    requiere_editar(request, "nuevo_cliente")
     from .proveedores import NOMBRES
     return templates.TemplateResponse(request, "cliente_nuevo.html",
                                       {"activo": "cliente_nuevo",
@@ -951,7 +965,7 @@ def crear_cliente(request: Request, nic: str = Form(...), razon_social: str = Fo
                   bateria: str = Form(default=""), capacidad_bateria: str = Form(default=""),
                   fecha_instalacion: str = Form(default=""),
                   titular_pago: str = Form(default="")):
-    requiere_operador(request)
+    requiere_editar(request, "nuevo_cliente")
     nic = nic.strip()
     if not nic.isdigit():
         raise HTTPException(400, "El NIC debe ser numérico")
@@ -1028,7 +1042,7 @@ def guardar_equipo(request: Request, nic: str, direccion: str = Form(default="")
                    capacidad_bateria: str = Form(default=""),
                    fecha_instalacion: str = Form(default="")):
     """Guarda ubicacion y equipo desde la ficha del cliente (reemplaza valores)."""
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     with db.sesion() as conn:
         if db.obtener_contrato(conn, nic) is None:
             raise HTTPException(404, "Ese NIC no está registrado")
@@ -1048,7 +1062,7 @@ def guardar_equipo(request: Request, nic: str, direccion: str = Form(default="")
 @app.get("/clientes/{nic}/editar")
 def cliente_editar(request: Request, nic: str):
     """Ficha completa editable del cliente (solo administradores)."""
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     with db.sesion() as conn:
         contrato = db.obtener_contrato(conn, nic)
         asesores = db.asesores(conn) if contrato is not None else []
@@ -1083,7 +1097,7 @@ def cliente_editar_guardar(request: Request, nic: str,
                            activo: str = Form(default="1"),
                            titular_pago: str = Form(default="")):
     """Guarda la ficha completa: lo que venga vacio se guarda vacio."""
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     proveedor = (proveedor or "edenorte").strip().lower()
     if proveedor not in ("edenorte", "edesur"):
         raise HTTPException(400, "Distribuidora no válida")
@@ -1171,7 +1185,7 @@ def inicio(request: Request):
 def crear_contrato(request: Request, nic: str = Form(...), razon_social: str = Form(default=""),
                    alias: str = Form(default=""), asesor: str = Form(default=""),
                    dia_corte: str = Form(default=""), notas: str = Form(default="")):
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     nic = nic.strip()
     if not nic.isdigit():
         raise HTTPException(400, "El NIC debe ser numérico")
@@ -1195,7 +1209,7 @@ def editar_contrato(request: Request, nic: str, razon_social: str = Form(default
                     potencia_paneles: str = Form(default=""), inversores: str = Form(default=""),
                     bateria: str = Form(default=""), capacidad_bateria: str = Form(default=""),
                     fecha_instalacion: str = Form(default="")):
-    requiere_operador(request)
+    requiere_editar(request, "clientes")
     with db.sesion() as conn:
         db.actualizar_contrato(conn, nic, {
             "razon_social": razon_social.strip(), "alias": alias.strip(),
@@ -1844,7 +1858,7 @@ def _contexto_reenviar(conn) -> dict:
 @app.get("/reenviar")
 def reenviar_form(request: Request):
     """Modulo Reenviar: elegir clientes y volver a mandar su ultima factura."""
-    requiere_operador(request)
+    requiere_editar(request, "reenviar")
     with db.sesion() as conn:
         contexto = _contexto_reenviar(conn)
     return templates.TemplateResponse(request, "reenviar.html", {
@@ -1859,7 +1873,7 @@ async def reenviar_accion(request: Request,
                           ids: list[str] = Form(default=[]),
                           todos: str = Form(default="")):
     """Manda otra vez la ultima factura de los clientes elegidos (aunque ya se envio)."""
-    requiere_operador(request)
+    requiere_editar(request, "reenviar")
     from . import runner
 
     if todos == "1" and not ids:
@@ -1888,7 +1902,7 @@ async def reenviar_accion(request: Request,
 @app.post("/reenviar/correr")
 def reenviar_correr(request: Request):
     """La corrida de siempre, lanzada desde el modulo (aparte del reenvio manual)."""
-    requiere_operador(request)
+    requiere_editar(request, "reenviar")
     from . import runner
 
     resultado = runner.corrida(enviar=True)
@@ -2414,7 +2428,7 @@ def api_monitoreo_contratos(request: Request) -> JSONResponse:
 async def api_monitoreo_vincular(request: Request) -> JSONResponse:
     """Vincula una planta Noor a un contrato (una planta = un único contrato)."""
     requiere_modulo(request, "monitoreo")
-    requiere_operador(request)
+    requiere_editar(request, "monitoreo")
     try:
         cuerpo = await request.json()
     except Exception:  # noqa: BLE001
@@ -2456,7 +2470,7 @@ def solicitudes_lista(request: Request):
 @app.get("/solicitudes/nueva")
 def solicitud_nueva(request: Request):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         numero = db._siguiente_numero_solicitud(conn)
     return templates.TemplateResponse(request, "solicitud_editar.html", {
@@ -2467,7 +2481,7 @@ def solicitud_nueva(request: Request):
 @app.post("/solicitudes")
 def solicitud_crear(request: Request, nombre: str = Form(""), fecha: str = Form("")):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     if not nombre.strip():
         return RedirectResponse("/solicitudes/nueva?mensaje=nombre", status_code=303)
     with db.sesion() as conn:
@@ -2496,7 +2510,7 @@ def solicitud_actualizar(request: Request, sid: int, nombre: str = Form(""),
                          solicitado_por: str = Form(""), correo: str = Form(""),
                          direccion: str = Form("")):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         db.actualizar_solicitud(conn, sid, {
             "nombre": nombre, "fecha": fecha, "moneda": moneda,
@@ -2509,7 +2523,7 @@ def solicitud_actualizar(request: Request, sid: int, nombre: str = Form(""),
 @app.post("/solicitudes/{sid:int}/items")
 async def solicitud_items_guardar(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     try:
         cuerpo = await request.json()
     except Exception:  # noqa: BLE001
@@ -2527,7 +2541,7 @@ async def solicitud_items_guardar(request: Request, sid: int):
 @app.post("/solicitudes/{sid:int}/eliminar")
 def solicitud_eliminar(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
-    requiere_admin(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         db.eliminar_solicitud(conn, sid)
         db.log_evento(conn, "info", f"Solicitud {sid} eliminada")
@@ -2567,7 +2581,7 @@ def suplidores_lista(request: Request):
 def suplidores_guardar(request: Request, nombre: str = Form(""), nota: str = Form(""),
                        sid: int = Form(0)):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     nombre = (nombre or "").strip()
     if not nombre:
         return RedirectResponse("/solicitudes/suplidores?mensaje=nombre", status_code=303)
@@ -2581,7 +2595,7 @@ def suplidores_guardar(request: Request, nombre: str = Form(""), nota: str = For
 @app.post("/solicitudes/suplidores/{sup_id:int}/eliminar")
 def suplidores_eliminar(request: Request, sup_id: int):
     requiere_modulo(request, "solicitudes")
-    requiere_admin(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         db.eliminar_suplidor(conn, sup_id)
         db.log_evento(conn, "info", f"Suplidor {sup_id} eliminado")
@@ -2642,7 +2656,7 @@ def precios_guardar(request: Request, nombre: str = Form(""), precio: str = Form
                     unidad: str = Form("Unidad"), factor: str = Form("1.18"),
                     suplidor_id: int = Form(0)):
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     if not nombre.strip():
         return RedirectResponse("/solicitudes/precios?mensaje=nombre", status_code=303)
     with db.sesion() as conn:
@@ -2660,7 +2674,7 @@ def precio_nuevo(request: Request, mid: int, precio: str = Form(""),
                  factor: str = Form("1.18"), suplidor_id: int = Form(0)):
     """Agrega una entrada nueva al histórico (no pisa la anterior)."""
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         db.agregar_precio(conn, mid, precio, factor, suplidor_id=suplidor_id or None)
         db.log_evento(conn, "info", f"Precio actualizado (material {mid})", f"RD$ {precio}")
@@ -2671,7 +2685,7 @@ def precio_nuevo(request: Request, mid: int, precio: str = Form(""),
 def precio_promediar(request: Request, mid: int):
     """Fija como precio vigente el promedio del histórico (como una entrada más)."""
     requiere_modulo(request, "solicitudes")
-    requiere_operador(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         fila = conn.execute("SELECT AVG(precio) AS p FROM material_precios WHERE material_id=?",
                             (mid,)).fetchone()
@@ -2686,7 +2700,7 @@ def precio_promediar(request: Request, mid: int):
 @app.post("/solicitudes/precios/{mid:int}/eliminar")
 def precio_eliminar(request: Request, mid: int):
     requiere_modulo(request, "solicitudes")
-    requiere_admin(request)
+    requiere_editar(request, "solicitudes")
     with db.sesion() as conn:
         db.eliminar_material(conn, mid)
         db.log_evento(conn, "info", f"Material eliminado (id {mid})")

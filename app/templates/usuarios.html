@@ -35,6 +35,12 @@
   .aviso-mal{background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad)}
   .acc-fila{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .acc-fila form{margin:0;display:flex;gap:6px;align-items:center}
+  table.permisos{width:100%;max-width:760px;border-collapse:collapse;font-size:13px}
+  table.permisos th,table.permisos td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left}
+  table.permisos th{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted)}
+  table.permisos .cen{text-align:center;width:56px}
+  table.permisos .cen.edit{width:180px}
+  table.permisos input{width:auto;min-height:0;margin:0;transform:scale(1.15);accent-color:var(--accent)}
   @media(max-width:640px){
     table.cards,table.cards tbody,table.cards tr,table.cards td{display:block;width:100%}
     table.cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -80,7 +86,7 @@
       <div class="tabla-wrap">
         <table class="cards">
           <thead>
-            <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Módulos</th><th>Estado</th>
+            <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Permisos</th><th>Estado</th>
               <th>Último acceso</th><th>Acciones</th></tr>
           </thead>
           <tbody>
@@ -88,25 +94,37 @@
             <tr>
               <td data-label="Usuario"><b>{{ u.usuario }}</b>{% if u.id == usuario.id %} <span class="pill ok">tú</span>{% endif %}</td>
               <td data-label="Nombre">{{ u.nombre or "—" }}</td>
-              <td data-label="Módulos">
+              <td data-label="Permisos">
                 {% if u.rol == 'admin' %}
-                  <span class="pill info">todos</span>
+                  <span class="pill info">todo (ver y editar)</span>
                 {% else %}
                 <details>
                   <summary style="cursor:pointer;font-size:12.5px">
                     {{ (u.modulos.split(',')|select|list|length) if u.modulos else 'por rol' }}
-                    {% if u.modulos %}módulo{{ '' if u.modulos.split(',')|select|list|length == 1 else 's' }}{% endif %}
+                    módulo{{ '' if (u.modulos.split(',')|select|list|length) == 1 else 's' }}
+                    · {{ (u.modulos_editar.split(',')|select|list|length) if u.modulos_editar else 0 }} editable{{ 's' if (u.modulos_editar.split(',')|select|list|length) != 1 else '' }}
                   </summary>
                   <form method="post" action="/usuarios/{{ u.id }}/modulos"
                         style="margin-top:8px;display:flex;flex-direction:column;gap:5px">
-                    {% for clave, etiqueta in catalogo %}
-                    <label class="mod-chk">
-                      <input type="checkbox" name="modulos" value="{{ clave }}"
-                             {% if clave in (u.modulos or '').split(',') %}checked{% endif %}>
-                      <span>{{ etiqueta }}</span>
-                    </label>
-                    {% endfor %}
-                    <button class="mini btn" type="submit" style="margin-top:6px">Guardar módulos</button>
+                    <table class="permisos">
+                      <thead><tr><th>Módulo</th><th class="cen">Ver</th><th class="cen edit">Editar (crear / modificar / eliminar)</th></tr></thead>
+                      <tbody>
+                      {% for clave, etiqueta in catalogo %}
+                        <tr>
+                          <td>{{ etiqueta }}</td>
+                          <td class="cen">
+                            <input type="checkbox" name="modulos" value="{{ clave }}"
+                                   {% if clave in (u.modulos or '').split(',') %}checked{% endif %}>
+                          </td>
+                          <td class="cen edit">
+                            <input type="checkbox" name="modulos_editar" value="{{ clave }}"
+                                   {% if clave in (u.modulos_editar or '').split(',') %}checked{% endif %}>
+                          </td>
+                        </tr>
+                      {% endfor %}
+                      </tbody>
+                    </table>
+                    <button class="mini btn" type="submit" style="margin-top:6px;align-self:flex-start">Guardar permisos</button>
                   </form>
                 </details>
                 {% endif %}
@@ -169,22 +187,31 @@
             </select>
           </div>
         </div>
-        <div style="margin-top:16px">
+        <div style="margin-top:18px">
           <label style="display:block;font-size:12px;font-weight:600;color:var(--muted);
                         text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">
-            Módulos que puede ver</label>
-          <div class="modulos">
+            Permisos por módulo</label>
+          <table class="permisos">
+            <thead><tr><th>Módulo</th><th class="cen">Ver</th><th class="cen edit">Editar (crear / modificar / eliminar)</th></tr></thead>
+            <tbody>
             {% for clave, etiqueta in catalogo %}
-            <label class="mod-chk">
-              <input type="checkbox" name="modulos" value="{{ clave }}"
-                     {% if clave in ['panel', 'clientes', 'mapa'] %}checked{% endif %}>
-              <span>{{ etiqueta }}</span>
-            </label>
+            <tr>
+              <td>{{ etiqueta }}</td>
+              <td class="cen">
+                <input type="checkbox" name="modulos" value="{{ clave }}"
+                       {% if clave in ['panel', 'clientes', 'mapa'] %}checked{% endif %}>
+              </td>
+              <td class="cen edit">
+                <input type="checkbox" name="modulos_editar" value="{{ clave }}">
+              </td>
+            </tr>
             {% endfor %}
-          </div>
+            </tbody>
+          </table>
           <p class="muted" style="margin:8px 0 0;font-size:.84rem">
-            El administrador ve todos los módulos siempre. Si no marcás ninguno, se aplican
-            los del rol.
+            <b>Ver</b> deja entrar al módulo; <b>Editar</b> permite además crear, modificar y eliminar.
+            El administrador puede todo siempre. Si no marcás nada, se aplican los del rol
+            (los roles soporte/gerente ya pueden editar).
           </p>
         </div>
         <p class="muted" style="margin:12px 0 0;font-size:.86rem">

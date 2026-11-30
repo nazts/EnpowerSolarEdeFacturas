@@ -98,6 +98,8 @@ CREATE TABLE IF NOT EXISTS usuarios (
     nombre        TEXT NOT NULL DEFAULT '',
     rol           TEXT NOT NULL DEFAULT 'asesor',
     activo        INTEGER NOT NULL DEFAULT 1,
+    modulos       TEXT NOT NULL DEFAULT '',
+    modulos_editar TEXT NOT NULL DEFAULT '',
     creado_en     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ultimo_acceso TIMESTAMP
 );

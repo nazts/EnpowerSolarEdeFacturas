@@ -128,6 +128,7 @@ class Usuario:
     rol: str
     activo: int
     modulos: str = ""
+    modulos_editar: str = ""
 
     @property
     def modulos_lista(self) -> list[str]:
@@ -138,11 +139,22 @@ class Usuario:
         orden = {clave: i for i, (clave, _) in enumerate(MODULOS)}
         return sorted((m for m in elegidos if m in orden), key=lambda m: orden[m])
 
+    @property
+    def modulos_editar_lista(self) -> list[str]:
+        """Modulos donde el usuario puede crear/modificar/eliminar."""
+        return [m.strip() for m in str(self.modulos_editar or "").split(",") if m.strip()]
+
     def ve(self, modulo: str) -> bool:
         """El admin ve todo; el resto solo lo que tenga habilitado."""
         if self.es_admin:
             return True
         return modulo in self.modulos_lista
+
+    def puede_editar(self, modulo: str) -> bool:
+        """Puede crear/modificar/eliminar en un módulo: admin, operador o marcado a mano."""
+        if self.es_admin:
+            return True
+        return modulo in self.modulos_editar_lista or self.puede_operar
 
     @property
     def es_admin(self) -> bool:
@@ -168,17 +180,20 @@ class Usuario:
 
 
 def crear_usuario(conn: sqlite3.Connection, usuario: str, password: str,
-                  nombre: str = "", rol: str = "asesor", modulos: str = "") -> int:
+                  nombre: str = "", rol: str = "asesor", modulos: str = "",
+                  modulos_editar: str = "") -> int:
     cursor = conn.execute(
-        """INSERT INTO usuarios (usuario, password_hash, nombre, rol, modulos)
-           VALUES (?,?,?,?,?)
+        """INSERT INTO usuarios (usuario, password_hash, nombre, rol, modulos, modulos_editar)
+           VALUES (?,?,?,?,?,?)
            ON CONFLICT(usuario) DO UPDATE SET password_hash = excluded.password_hash,
                                               nombre = excluded.nombre,
                                               rol = excluded.rol,
                                               modulos = excluded.modulos,
+                                              modulos_editar = excluded.modulos_editar,
                                               activo = 1""",
         (usuario.strip().lower(), hash_password(password), nombre.strip(), rol,
-         ",".join(sorted({m.strip() for m in str(modulos or "").split(",") if m.strip()}))),
+         ",".join(sorted({m.strip() for m in str(modulos or "").split(",") if m.strip()})),
+         ",".join(sorted({m.strip() for m in str(modulos_editar or "").split(",") if m.strip()}))),
     )
     conn.commit()
     return int(cursor.lastrowid or 0)
@@ -192,7 +207,8 @@ def existe_usuario(conn: sqlite3.Connection, nombre: str) -> bool:
 
 def obtener_usuario(conn: sqlite3.Connection, usuario_id: int) -> Usuario | None:
     fila = conn.execute(
-        "SELECT id, usuario, nombre, rol, activo, COALESCE(modulos, '') AS modulos FROM usuarios WHERE id = ?",
+        "SELECT id, usuario, nombre, rol, activo, COALESCE(modulos, '') AS modulos, "
+        "COALESCE(modulos_editar, '') AS modulos_editar FROM usuarios WHERE id = ?",
         (usuario_id,),
     ).fetchone()
     return Usuario(**dict(fila)) if fila else None
@@ -205,7 +221,8 @@ _HASH_FICTICIO = hash_password("relleno-para-tiempo-constante")
 
 def autenticar(conn: sqlite3.Connection, usuario: str, password: str) -> Usuario | None:
     fila = conn.execute(
-        "SELECT id, usuario, password_hash, nombre, rol, activo, COALESCE(modulos, '') AS modulos FROM usuarios WHERE usuario = ?",
+        "SELECT id, usuario, password_hash, nombre, rol, activo, COALESCE(modulos, '') AS modulos, "
+        "COALESCE(modulos_editar, '') AS modulos_editar FROM usuarios WHERE usuario = ?",
         (usuario.strip().lower(),),
     ).fetchone()
     if not fila:
@@ -217,13 +234,15 @@ def autenticar(conn: sqlite3.Connection, usuario: str, password: str) -> Usuario
         return None
     return Usuario(id=fila["id"], usuario=fila["usuario"], nombre=fila["nombre"],
                    rol=fila["rol"], activo=fila["activo"],
-                   modulos=fila["modulos"] or "")
+                   modulos=fila["modulos"] or "",
+                   modulos_editar=fila["modulos_editar"] or "")
 
 
 def listar_usuarios(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT id, usuario, nombre, rol, activo, creado_en, ultimo_acceso,
-                  COALESCE(modulos, '') AS modulos
+                  COALESCE(modulos, '') AS modulos,
+                  COALESCE(modulos_editar, '') AS modulos_editar
            FROM usuarios ORDER BY rol, usuario"""
     ).fetchall()
 

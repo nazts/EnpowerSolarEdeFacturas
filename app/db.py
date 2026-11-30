@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     rol           TEXT NOT NULL DEFAULT 'asesor',
     activo        INTEGER NOT NULL DEFAULT 1,
     modulos       TEXT NOT NULL DEFAULT '',
+    modulos_editar TEXT NOT NULL DEFAULT '',
     creado_en     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     ultimo_acceso TEXT
 );
@@ -358,7 +359,8 @@ def migrar(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE contratos ADD COLUMN IF NOT EXISTS {columna} {tipo}")
             except Exception:  # noqa: BLE001
                 pass
-        _asegurar_columnas(conn, "usuarios", {"modulos": "TEXT NOT NULL DEFAULT ''"})
+        _asegurar_columnas(conn, "usuarios", {"modulos": "TEXT NOT NULL DEFAULT ''",
+                                              "modulos_editar": "TEXT NOT NULL DEFAULT ''"})
         _asegurar_columnas(conn, "proyectos", {"tipo": "TEXT NOT NULL DEFAULT ''"})
         _asegurar_columnas(conn, "cotizaciones",
                            {"firma": "TEXT NOT NULL DEFAULT ''", "token": "TEXT",
