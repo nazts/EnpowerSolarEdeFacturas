@@ -236,6 +236,10 @@
     <a class="item{% if activo == 'firmas' %} activo{% endif %}" href="/firmas" title="Firmas y sellos"{% if activo == 'firmas' %} aria-current="page"{% endif %}>
       <i class="bi bi-vector-pen" aria-hidden="true"></i><span>Firmas y sellos</span></a>
     {% endif %}
+    {% if uu and uu.ve('inversiones') %}
+    <a class="item{% if activo == 'inversiones' %} activo{% endif %}" href="/inversiones" title="Inversión y ganancia por cliente"{% if activo == 'inversiones' %} aria-current="page"{% endif %}>
+      <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Inversión y Ganancia</span></a>
+    {% endif %}
 
     <div class="grupo">Solicitudes</div>
     {% if uu and uu.ve('solicitudes') %}

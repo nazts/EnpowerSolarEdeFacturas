@@ -249,6 +249,43 @@ CREATE TABLE IF NOT EXISTS suplidores (
     nota       TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS proyectos_inversion (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo         TEXT NOT NULL DEFAULT '',
+    cliente        TEXT NOT NULL DEFAULT '',
+    estado         TEXT NOT NULL DEFAULT 'Cotizado / Por Iniciar',
+    proyecto       TEXT NOT NULL DEFAULT '',
+    tasa_ref       REAL NOT NULL DEFAULT 0,
+    precio_venta   REAL NOT NULL DEFAULT 0,
+    cobrado        REAL NOT NULL DEFAULT 0,
+    creado_por     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS proyectos_partidas (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    proyecto_id    INTEGER NOT NULL,
+    fecha          TEXT NOT NULL DEFAULT '',
+    rubro          TEXT NOT NULL DEFAULT '',
+    descripcion    TEXT NOT NULL DEFAULT '',
+    proveedor      TEXT NOT NULL DEFAULT '',
+    cantidad       REAL NOT NULL DEFAULT 0,
+    unidad         TEXT NOT NULL DEFAULT 'Und',
+    costo_unitario REAL NOT NULL DEFAULT 0,
+    moneda         TEXT NOT NULL DEFAULT 'USD',
+    tasa           REAL NOT NULL DEFAULT 0,
+    total_origen   REAL NOT NULL DEFAULT 0,
+    costo_usd      REAL NOT NULL DEFAULT 0,
+    costo_rd       REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_proyectos_partidas_pid ON proyectos_partidas(proyecto_id);
+
+CREATE TABLE IF NOT EXISTS config_inversion (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -609,6 +646,153 @@ def codigo_moneda(valor) -> str:
 def nombre_moneda(valor) -> str:
     return ("Dólares (USD)" if codigo_moneda(valor) == "USD"
             else "Pesos Dominicanos (DOP)")
+
+
+# -------------------------------------------------- inversión y ganancia
+RUBROS_INVERSION = (
+    "1. Materiales y Equipos",
+    "2. Procesos / Trámites (CNE, DGII, Otros)",
+    "3. Viáticos y Transporte",
+    "4. Horas Hombre (Equipo Interno)",
+    "5. Contratistas y Subcontratos",
+)
+
+ESTADOS_PROYECTO = ("Cotizado / Por Iniciar", "En Ejecución", "Finalizado / Cobrado")
+
+TASA_REFERENCIA_DEFECTO = 60.5
+
+
+def convertir_moneda(total_origen: float, moneda, tasa: float) -> tuple[float, float]:
+    """(costo_usd, costo_rd) según la moneda de la partida."""
+    total = float(total_origen or 0)
+    if not total:
+        return 0.0, 0.0
+    if codigo_moneda(moneda) == "USD":
+        return total, total * (float(tasa) or 0)
+    return total / (float(tasa) or 1), total
+
+
+def config_inversion_get(conn, clave: str, defecto: str = "") -> str:
+    fila = conn.execute("SELECT valor FROM config_inversion WHERE clave=?", (clave,)).fetchone()
+    return str(fila["valor"]) if fila else defecto
+
+
+def config_inversion_set(conn, clave: str, valor) -> None:
+    conn.execute(
+        "INSERT INTO config_inversion(clave, valor) VALUES(?,?) "
+        "ON CONFLICT(clave) DO UPDATE SET valor=excluded.valor",
+        (clave, str(valor)),
+    )
+    conn.commit()
+
+
+def tasa_referencia(conn) -> float:
+    try:
+        return float(config_inversion_get(conn, "tasa_referencia") or TASA_REFERENCIA_DEFECTO)
+    except (TypeError, ValueError):
+        return TASA_REFERENCIA_DEFECTO
+
+
+def _totales_inversion(conn, proyecto_id: int) -> tuple[float, float, dict]:
+    filas = conn.execute(
+        "SELECT rubro, SUM(costo_usd) usd, SUM(costo_rd) rd FROM proyectos_partidas "
+        "WHERE proyecto_id=? GROUP BY rubro", (proyecto_id,)).fetchall()
+    por_rubro = {f["rubro"]: ((f["usd"] or 0), (f["rd"] or 0)) for f in filas}
+    return (sum(v[0] for v in por_rubro.values()),
+            sum(v[1] for v in por_rubro.values()), por_rubro)
+
+
+def _proyecto_con_totales(conn, fila) -> dict:
+    inv_usd, inv_rd, por_rubro = _totales_inversion(conn, fila["id"])
+    venta = float(fila["precio_venta"] or 0)
+    cobrado = float(fila["cobrado"] or 0)
+    ganancia = venta - inv_usd
+    d = dict(fila)
+    d.update({
+        "inversion_usd": inv_usd, "inversion_rd": inv_rd, "por_rubro": por_rubro,
+        "ganancia": ganancia, "margen": (ganancia / venta) if venta else 0.0,
+        "por_cobrar": venta - cobrado, "flujo": cobrado - inv_usd,
+    })
+    return d
+
+
+def lista_proyectos_inversion(conn) -> list[dict]:
+    return [_proyecto_con_totales(conn, f)
+            for f in conn.execute("SELECT * FROM proyectos_inversion ORDER BY id").fetchall()]
+
+
+def obtener_proyecto_inversion(conn, pid: int) -> dict | None:
+    f = conn.execute("SELECT * FROM proyectos_inversion WHERE id=?", (pid,)).fetchone()
+    return _proyecto_con_totales(conn, f) if f else None
+
+
+def partidas_proyecto(conn, proyecto_id: int) -> list[dict]:
+    return conn.execute(
+        "SELECT * FROM proyectos_partidas WHERE proyecto_id=? ORDER BY id",
+        (proyecto_id,)).fetchall()
+
+
+def guardar_proyecto_inversion(conn, datos: dict) -> int:
+    cur = conn.execute(
+        "INSERT INTO proyectos_inversion "
+        "(codigo, cliente, estado, proyecto, tasa_ref, precio_venta, cobrado, creado_por) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (str(datos.get("codigo") or ""), str(datos.get("cliente") or ""),
+         str(datos.get("estado") or "Cotizado / Por Iniciar"),
+         str(datos.get("proyecto") or ""), float(datos.get("tasa_ref") or 0),
+         float(datos.get("precio_venta") or 0), float(datos.get("cobrado") or 0),
+         str(datos.get("creado_por") or "")),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def guardar_partida(conn, datos: dict) -> None:
+    cantidad = float(datos.get("cantidad") or 0)
+    unitario = float(datos.get("costo_unitario") or 0)
+    total = cantidad * unitario
+    usd, rd = convertir_moneda(total, datos.get("moneda"), datos.get("tasa"))
+    conn.execute(
+        "INSERT INTO proyectos_partidas "
+        "(proyecto_id, fecha, rubro, descripcion, proveedor, cantidad, unidad, "
+        " costo_unitario, moneda, tasa, total_origen, costo_usd, costo_rd) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (int(datos["proyecto_id"]), str(datos.get("fecha") or ""),
+         str(datos.get("rubro") or ""), str(datos.get("descripcion") or ""),
+         str(datos.get("proveedor") or ""), cantidad, str(datos.get("unidad") or "Und"),
+         unitario, codigo_moneda(datos.get("moneda")), float(datos.get("tasa") or 0),
+         total, usd, rd),
+    )
+    conn.commit()
+
+
+def eliminar_partida(conn, partida_id: int) -> None:
+    conn.execute("DELETE FROM proyectos_partidas WHERE id=?", (partida_id,))
+    conn.commit()
+
+
+def eliminar_proyecto_inversion(conn, pid: int) -> None:
+    conn.execute("DELETE FROM proyectos_partidas WHERE proyecto_id=?", (pid,))
+    conn.execute("DELETE FROM proyectos_inversion WHERE id=?", (pid,))
+    conn.commit()
+
+
+def resumen_inversion(conn) -> dict:
+    proyectos = lista_proyectos_inversion(conn)
+    ventas = sum(float(p["precio_venta"] or 0) for p in proyectos)
+    inversion = sum(float(p["inversion_usd"] or 0) for p in proyectos)
+    ganancia = sum(float(p["ganancia"] or 0) for p in proyectos)
+    return {"ventas": ventas, "inversion": inversion, "ganancia": ganancia,
+            "margen": (ganancia / ventas) if ventas else 0.0, "n": len(proyectos)}
+
+
+def composicion_inversion(conn) -> list[dict]:
+    """Total invertido por rubro (todos los proyectos), en USD y RD$."""
+    filas = conn.execute(
+        "SELECT rubro, SUM(costo_usd) usd, SUM(costo_rd) rd FROM proyectos_partidas "
+        "GROUP BY rubro ORDER BY rubro").fetchall()
+    return [{"rubro": f["rubro"], "usd": (f["usd"] or 0), "rd": (f["rd"] or 0)}
+            for f in filas]
 
 
 TIPOS_DOCUMENTO = ("RNC", "Cédula")

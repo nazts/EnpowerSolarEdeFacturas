@@ -221,3 +221,39 @@ CREATE TABLE IF NOT EXISTS suplidores (
     nota       TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT ''
 );
+
+CREATE TABLE IF NOT EXISTS proyectos_inversion (
+    id             BIGSERIAL PRIMARY KEY,
+    codigo         TEXT NOT NULL DEFAULT '',
+    cliente        TEXT NOT NULL DEFAULT '',
+    estado         TEXT NOT NULL DEFAULT 'Cotizado / Por Iniciar',
+    proyecto       TEXT NOT NULL DEFAULT '',
+    tasa_ref       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    precio_venta   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    cobrado        DOUBLE PRECISION NOT NULL DEFAULT 0,
+    creado_por     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS proyectos_partidas (
+    id             BIGSERIAL PRIMARY KEY,
+    proyecto_id    BIGINT NOT NULL,
+    fecha          TEXT NOT NULL DEFAULT '',
+    rubro          TEXT NOT NULL DEFAULT '',
+    descripcion    TEXT NOT NULL DEFAULT '',
+    proveedor      TEXT NOT NULL DEFAULT '',
+    cantidad       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    unidad         TEXT NOT NULL DEFAULT 'Und',
+    costo_unitario DOUBLE PRECISION NOT NULL DEFAULT 0,
+    moneda         TEXT NOT NULL DEFAULT 'USD',
+    tasa           DOUBLE PRECISION NOT NULL DEFAULT 0,
+    total_origen   DOUBLE PRECISION NOT NULL DEFAULT 0,
+    costo_usd      DOUBLE PRECISION NOT NULL DEFAULT 0,
+    costo_rd       DOUBLE PRECISION NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_proyectos_partidas_pid ON proyectos_partidas(proyecto_id);
+
+CREATE TABLE IF NOT EXISTS config_inversion (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL DEFAULT ''
+);

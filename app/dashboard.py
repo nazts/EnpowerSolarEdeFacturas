@@ -1320,6 +1320,115 @@ async def cotizaciones_guardar(request: Request):
     return RedirectResponse(f"/cotizaciones?guardada={cotizacion_id}", status_code=303)
 
 
+# ------------------------------------------------- inversión y ganancia
+@app.get("/inversiones")
+def inversiones_lista(request: Request):
+    requiere_modulo(request, "inversiones")
+    with db.sesion() as conn:
+        proyectos = db.lista_proyectos_inversion(conn)
+        resumen = db.resumen_inversion(conn)
+        tasa = db.tasa_referencia(conn)
+        composicion = db.composicion_inversion(conn)
+    return templates.TemplateResponse(request, "inversiones.html", {
+        "activo": "inversiones", "proyectos": proyectos, "resumen": resumen,
+        "tasa": tasa, "rubros": db.RUBROS_INVERSION, "composicion": composicion,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.get("/inversiones/nuevo")
+def inversion_nueva(request: Request):
+    requiere_modulo(request, "inversiones")
+    with db.sesion() as conn:
+        tasa = db.tasa_referencia(conn)
+        n = len(db.lista_proyectos_inversion(conn))
+    return templates.TemplateResponse(request, "inversion_nueva.html", {
+        "activo": "inversiones", "tasa": tasa,
+        "siguiente_codigo": f"CLI-{n + 1:02d}",
+        "estados": db.ESTADOS_PROYECTO,
+    })
+
+
+@app.post("/inversiones")
+async def inversion_guardar(request: Request):
+    requiere_modulo(request, "inversiones")
+    form = await request.form()
+    usuario = usuario_actual(request)
+    with db.sesion() as conn:
+        pid = db.guardar_proyecto_inversion(conn, {
+            "codigo": form.get("codigo"), "cliente": form.get("cliente"),
+            "estado": form.get("estado"), "proyecto": form.get("proyecto"),
+            "tasa_ref": _num(form.get("tasa_ref")),
+            "precio_venta": _num(form.get("precio_venta")),
+            "cobrado": _num(form.get("cobrado")),
+            "creado_por": usuario.usuario if usuario else "",
+        })
+        db.log_evento(conn, "info", f"Proyecto de inversión {form.get('codigo') or pid} creado",
+                      str(form.get("cliente") or ""))
+    return RedirectResponse(f"/inversiones/{pid}", status_code=303)
+
+
+@app.get("/inversiones/{pid}")
+def inversion_detalle(request: Request, pid: int):
+    requiere_modulo(request, "inversiones")
+    with db.sesion() as conn:
+        proy = db.obtener_proyecto_inversion(conn, pid)
+        if not proy:
+            raise HTTPException(404, "Proyecto no encontrado")
+        partidas = db.partidas_proyecto(conn, pid)
+        tasa = db.tasa_referencia(conn)
+    return templates.TemplateResponse(request, "inversion_detalle.html", {
+        "activo": "inversiones", "p": proy, "partidas": partidas,
+        "tasa": tasa, "rubros": db.RUBROS_INVERSION,
+    })
+
+
+@app.post("/inversiones/{pid}/partidas")
+async def inversion_partida_guardar(request: Request, pid: int):
+    requiere_modulo(request, "inversiones")
+    form = await request.form()
+    with db.sesion() as conn:
+        db.guardar_partida(conn, {
+            "proyecto_id": pid, "fecha": form.get("fecha"),
+            "rubro": form.get("rubro"), "descripcion": form.get("descripcion"),
+            "proveedor": form.get("proveedor"),
+            "cantidad": _num(form.get("cantidad")), "unidad": form.get("unidad"),
+            "costo_unitario": _num(form.get("costo_unitario")),
+            "moneda": form.get("moneda"), "tasa": _num(form.get("tasa")),
+        })
+    return RedirectResponse(f"/inversiones/{pid}", status_code=303)
+
+
+@app.post("/inversiones/{pid}/partida/{partida_id}/eliminar")
+def inversion_partida_eliminar(request: Request, pid: int, partida_id: int):
+    requiere_modulo(request, "inversiones")
+    with db.sesion() as conn:
+        db.eliminar_partida(conn, partida_id)
+    return RedirectResponse(f"/inversiones/{pid}", status_code=303)
+
+
+@app.post("/inversiones/{pid}/eliminar")
+def inversion_eliminar(request: Request, pid: int):
+    requiere_modulo(request, "inversiones")
+    usuario = usuario_actual(request)
+    if not (usuario and usuario.es_admin):
+        raise HTTPException(403, "Solo el administrador puede eliminar un proyecto")
+    with db.sesion() as conn:
+        db.eliminar_proyecto_inversion(conn, pid)
+    return RedirectResponse("/inversiones?mensaje=eliminado", status_code=303)
+
+
+@app.post("/inversiones/config")
+async def inversion_config(request: Request):
+    requiere_modulo(request, "inversiones")
+    form = await request.form()
+    with db.sesion() as conn:
+        tasa = _num(form.get("tasa_referencia"))
+        if tasa and tasa > 0:
+            db.config_inversion_set(conn, "tasa_referencia", tasa)
+    return RedirectResponse("/inversiones", status_code=303)
+
+
 # --------------------------------------------------------- firmas y sellos
 CARPETA_FIRMAS = Path(__file__).resolve().parent / "static" / "firmas"
 _HOJA_MUESTRA: dict = {}          # caché en memoria de la vista previa

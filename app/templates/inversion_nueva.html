@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block titulo %}Nuevo proyecto de inversión · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  .rejilla{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+  .campo{display:flex;flex-direction:column;gap:6px}
+  .campo label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  input,select,textarea{width:100%;padding:9px 11px;border-radius:9px;border:1px solid var(--input-bd);
+    background:var(--input-bg);color:var(--txt);font:inherit;font-size:13.5px}
+  input:focus,select:focus,textarea:focus{outline:2px solid var(--focus);outline-offset:1px}
+  .c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}
+  .c6{grid-column:span 6}.c12{grid-column:1/-1}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:16px;overflow:hidden}
+  section h2{margin:0;padding:14px 20px;font-size:12.5px;text-transform:uppercase;letter-spacing:.8px;
+    color:var(--muted);border-bottom:1px solid var(--line);background:var(--card2)}
+  .cuerpo{padding:18px 20px}
+  .barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 20px;
+    border-top:1px solid var(--line);background:var(--card2)}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .ayuda{font-size:12px;color:var(--muted);margin:6px 0 0}
+  @media(max-width:860px){.c2,.c3,.c4,.c6{grid-column:1/-1}}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+<form method="post" action="/inversiones">
+  <section>
+    <h2>Datos del cliente y proyecto (venta en USD)</h2>
+    <div class="cuerpo rejilla">
+      <div class="campo c3">
+        <label for="codigo">Código / Cliente</label>
+        <input id="codigo" name="codigo" value="{{ siguiente_codigo }}" placeholder="CLI-01">
+        <p class="ayuda">Ej. CLI-01, CLI-02… se ve en el listado.</p>
+      </div>
+      <div class="campo c9">
+        <label for="cliente">Cliente</label>
+        <input id="cliente" name="cliente" placeholder="nombre del cliente" autocomplete="off">
+      </div>
+      <div class="campo c4">
+        <label for="estado">Estado del proyecto</label>
+        <select id="estado" name="estado">
+          {% for e in estados %}<option value="{{ e }}" {% if loop.first %}selected{% endif %}>{{ e }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="campo c8">
+        <label for="proyecto">Proyecto vendido</label>
+        <input id="proyecto" name="proyecto" placeholder="Sistema Fotovoltaico 12.50 kWp" autocomplete="off">
+      </div>
+      <div class="campo c3">
+        <label for="tasa_ref">Tasa ref. global (RD$ por US$ 1)</label>
+        <input id="tasa_ref" name="tasa_ref" value="{{ tasa }}" inputmode="decimal">
+      </div>
+      <div class="campo c3">
+        <label for="precio_venta">Precio venta (USD)</label>
+        <input id="precio_venta" name="precio_venta" inputmode="decimal" placeholder="0.00">
+      </div>
+      <div class="campo c3">
+        <label for="cobrado">Cobrado al cliente (USD)</label>
+        <input id="cobrado" name="cobrado" inputmode="decimal" placeholder="0.00">
+        <p class="ayuda">Lo cobrado; lo que falta sale como “por cobrar”.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="barra">
+      <a class="btn" href="/inversiones">Cancelar</a>
+      <button class="btn primario" type="submit">
+        <i class="bi bi-check-lg" aria-hidden="true"></i> Crear proyecto</button>
+      <small style="flex:1;color:var(--muted)">Después agregás las partidas de inversión (materiales, trámites, contratistas…).</small>
+    </div>
+  </section>
+</form>
+</div>
+{% endblock %}

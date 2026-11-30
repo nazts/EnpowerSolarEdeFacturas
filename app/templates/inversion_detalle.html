@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% block titulo %}{{ p.codigo }} · Inversión · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .kpi .et{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .kpi .val{font-size:20px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+  .kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .kpi.ok .val{color:var(--ok)} .kpi.mal .val{color:var(--bad)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:16px}
+  section h2{margin:0;padding:13px 18px;font-size:12.5px;text-transform:uppercase;letter-spacing:.8px;
+    color:var(--muted);border-bottom:1px solid var(--line);background:var(--card2);
+    display:flex;align-items:center;gap:8px}
+  section h2 .crece{flex:1}
+  .cuerpo{padding:18px}
+  .barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 18px;
+    border-bottom:1px solid var(--line);background:var(--card2)}
+  .barra .crece{flex:1}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .btn.mini{padding:5px 10px;font-size:12.5px}
+  .btn.peligro{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+  .btn.peligro:hover{background:var(--bad-bg);border-color:var(--bad)}
+  .tabla-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:720px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+  tbody tr:hover{background:var(--hover)}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  td b{display:block}
+  small{display:block;color:var(--muted);font-size:11.5px}
+  .margen{font-weight:700}
+  .margen.pos{color:var(--ok)} .margen.neg{color:var(--bad)}
+  .vacio{padding:26px;text-align:center;color:var(--muted)}
+  form.en-linea{display:inline}
+  .pildora{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;font-weight:600;
+    border:1px solid var(--line);background:var(--card2);color:var(--muted)}
+  .rejilla{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
+  .campo{display:flex;flex-direction:column;gap:5px}
+  .campo label{font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  input,select{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--input-bd);
+    background:var(--input-bg);color:var(--txt);font:inherit;font-size:13px}
+  input:focus,select:focus{outline:2px solid var(--focus);outline-offset:1px}
+  .c2{grid-column:span 2}.c3{grid-column:span 3}.c4{grid-column:span 4}
+  .c6{grid-column:span 6}.c12{grid-column:1/-1}
+  details.agregar summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;
+    padding:13px 18px;font-size:13.5px;font-weight:600;color:var(--accent)}
+  details.agregar summary::-webkit-details-marker{display:none}
+  details.agregar[open] summary{border-bottom:1px solid var(--line)}
+  @media(max-width:860px){.c2,.c3,.c4,.c6{grid-column:1/-1}}
+  @media(max-width:640px){table{min-width:0} thead{display:none} tr{display:block;border-bottom:1px solid var(--line);padding:10px 4px}
+    td{display:block;border:0;padding:5px 12px}
+    td::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  <div class="barra" style="border:1px solid var(--line);border-radius:14px;margin-bottom:16px">
+    <div class="crece">
+      <b style="font-size:15px">{{ p.codigo }} — {{ p.cliente }}</b>
+      <small>{{ p.proyecto or "Sin proyecto" }}</small>
+    </div>
+    <span class="pildora">{{ p.estado }}</span>
+    <a class="btn" href="/inversiones"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</a>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="et">Precio venta (USD)</div>
+      <div class="val">{{ dinero(p.precio_venta, 'USD') }}</div>
+      <div class="sub">tasa ref. {{ p.tasa_ref }}</div>
+    </div>
+    <div class="kpi">
+      <div class="et">Inversión total (USD)</div>
+      <div class="val">{{ dinero(p.inversion_usd, 'USD') }}</div>
+      <div class="sub">≈ {{ dinero(p.inversion_rd, 'DOP') }}</div>
+    </div>
+    <div class="kpi ok">
+      <div class="et">Ganancia neta (USD)</div>
+      <div class="val">{{ dinero(p.ganancia, 'USD') }}</div>
+      <div class="sub">venta − inversión</div>
+    </div>
+    <div class="kpi {% if p.margen >= 0.3 %}ok{% else %}mal{% endif %}">
+      <div class="et">Margen de ganancia</div>
+      <div class="val">{{ "%.1f"|format(p.margen * 100) }}%</div>
+      <div class="sub">ganancia / venta</div>
+    </div>
+    <div class="kpi">
+      <div class="et">Cobrado (USD)</div>
+      <div class="val">{{ dinero(p.cobrado, 'USD') }}</div>
+      <div class="sub">por cobrar {{ dinero(p.por_cobrar, 'USD') }}</div>
+    </div>
+    <div class="kpi">
+      <div class="et">Flujo de caja neto (USD)</div>
+      <div class="val">{{ dinero(p.flujo, 'USD') }}</div>
+      <div class="sub">cobrado − inversión</div>
+    </div>
+  </div>
+
+  <section>
+    <h2>Desglose de inversión por rubro</h2>
+    <div class="cuerpo">
+      <div class="tabla-wrap">
+        <table style="min-width:600px">
+          <thead><tr>
+            <th>Rubro de inversión</th><th class="num">Monto (USD)</th><th class="num">Equivalente (RD$)</th>
+            <th class="num">% del costo total</th><th class="num">% sobre venta</th>
+          </tr></thead>
+          <tbody>
+          {% for rubro in rubros %}
+            {% set r = p.por_rubro.get(rubro, (0, 0)) %}
+            <tr>
+              <td>{{ rubro }}</td>
+              <td class="num">{{ dinero(r[0], 'USD') }}</td>
+              <td class="num">{{ dinero(r[1], 'DOP') }}</td>
+              <td class="num">{{ "%.1f"|format((r[0] / p.inversion_usd * 100) if p.inversion_usd else 0) }}%</td>
+              <td class="num">{{ "%.1f"|format((r[0] / p.precio_venta * 100) if p.precio_venta else 0) }}%</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td><b>Total inversión</b></td>
+              <td class="num"><b>{{ dinero(p.inversion_usd, 'USD') }}</b></td>
+              <td class="num"><b>{{ dinero(p.inversion_rd, 'DOP') }}</b></td>
+              <td class="num">100%</td>
+              <td class="num">{{ "%.1f"|format((p.inversion_usd / p.precio_venta * 100) if p.precio_venta else 0) }}%</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <details class="agregar" open>
+      <summary><i class="bi bi-plus-circle" aria-hidden="true"></i> Agregar partida de inversión</summary>
+      <div class="cuerpo">
+        <form class="rejilla" method="post" action="/inversiones/{{ p.id }}/partidas">
+          <div class="campo c2">
+            <label for="fecha">Fecha</label>
+            <input id="fecha" name="fecha" type="date">
+          </div>
+          <div class="campo c4">
+            <label for="rubro">Rubro de costo</label>
+            <select id="rubro" name="rubro">
+              {% for rubro in rubros %}<option value="{{ rubro }}">{{ rubro }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="campo c4">
+            <label for="descripcion">Descripción</label>
+            <input id="descripcion" name="descripcion" placeholder="PANEL FOTOVOLTAICO…" autocomplete="off">
+          </div>
+          <div class="campo c2">
+            <label for="proveedor">Proveedor / entidad</label>
+            <input id="proveedor" name="proveedor" placeholder="proveedor" autocomplete="off">
+          </div>
+          <div class="campo c2">
+            <label for="cantidad">Cantidad / horas</label>
+            <input id="cantidad" name="cantidad" inputmode="decimal" placeholder="1">
+          </div>
+          <div class="campo c2">
+            <label for="unidad">Unidad</label>
+            <input id="unidad" name="unidad" placeholder="Und" value="Und">
+          </div>
+          <div class="campo c2">
+            <label for="costo_unitario">Costo unitario</label>
+            <input id="costo_unitario" name="costo_unitario" inputmode="decimal" placeholder="0.00">
+          </div>
+          <div class="campo c2">
+            <label for="moneda">Moneda</label>
+            <select id="moneda" name="moneda">
+              <option value="USD" selected>USD</option>
+              <option value="DOP">RD$</option>
+            </select>
+          </div>
+          <div class="campo c2">
+            <label for="tasa">Tasa cambio</label>
+            <input id="tasa" name="tasa" inputmode="decimal" value="{{ p.tasa_ref or tasa }}">
+          </div>
+          <div class="campo c12" style="flex-direction:row;align-items:center;gap:10px">
+            <button class="btn primario" type="submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> Agregar partida</button>
+            <small style="color:var(--muted)">Se convierte a USD/RD$ automáticamente según la moneda y la tasa.</small>
+          </div>
+        </form>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <h2><span>Detalle operativo de inversión</span><span class="crece"></span><small>{{ partidas|length }} partida(s)</small></h2>
+    {% if partidas %}
+    <div class="tabla-wrap">
+      <table style="min-width:860px">
+        <thead><tr>
+          <th>Fecha</th><th>Rubro</th><th>Descripción</th><th>Proveedor</th>
+          <th class="num">Cant.</th><th>Und</th><th class="num">Costo unit.</th><th>Mon</th>
+          <th class="num">Total origen</th><th class="num">USD</th><th class="num">RD$</th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for d in partidas %}
+          <tr>
+            <td data-label="Fecha">{{ d.fecha or "—" }}</td>
+            <td data-label="Rubro">{{ d.rubro }}</td>
+            <td data-label="Descripción">{{ d.descripcion or "—" }}</td>
+            <td data-label="Proveedor">{{ d.proveedor or "—" }}</td>
+            <td class="num" data-label="Cant.">{{ d.cantidad }}</td>
+            <td data-label="Und">{{ d.unidad }}</td>
+            <td class="num" data-label="Costo unit.">{{ dinero(d.costo_unitario, d.moneda) }}</td>
+            <td data-label="Mon">{{ d.moneda }}</td>
+            <td class="num" data-label="Total origen">{{ dinero(d.total_origen, d.moneda) }}</td>
+            <td class="num" data-label="USD">{{ dinero(d.costo_usd, 'USD') }}</td>
+            <td class="num" data-label="RD$">{{ dinero(d.costo_rd, 'DOP') }}</td>
+            <td data-label="">
+              <form class="en-linea" method="post" action="/inversiones/{{ p.id }}/partida/{{ d.id }}/eliminar"
+                    onsubmit="return confirm('¿Eliminar esta partida?')">
+                <button class="btn mini peligro" type="submit" aria-label="Eliminar partida">
+                  <i class="bi bi-trash" aria-hidden="true"></i></button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="vacio"><b>Sin partidas registradas</b>Agregá la primera con el formulario de arriba.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

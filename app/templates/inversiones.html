@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block titulo %}Inversión y Ganancia · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .kpi .et{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .kpi .val{font-size:22px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+  .kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+  .kpi.ok .val{color:var(--ok)} .kpi.mal .val{color:var(--bad)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:16px}
+  section h2{margin:0;padding:13px 18px;font-size:12.5px;text-transform:uppercase;letter-spacing:.8px;
+    color:var(--muted);border-bottom:1px solid var(--line);background:var(--card2);
+    display:flex;align-items:center;gap:8px}
+  section h2 .crece{flex:1}
+  .cuerpo{padding:18px}
+  .barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:14px 18px;
+    border-bottom:1px solid var(--line);background:var(--card2)}
+  .barra .crece{flex:1}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .btn.mini{padding:5px 10px;font-size:12.5px}
+  .btn.peligro{color:var(--bad)}
+  .tabla-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;min-width:860px}
+  th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+  tbody tr:hover{background:var(--hover)}
+  .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  td b{display:block}
+  small{display:block;color:var(--muted);font-size:11.5px}
+  .margen{font-weight:700}
+  .margen.pos{color:var(--ok)} .margen.neg{color:var(--bad)}
+  .vacio{padding:26px;text-align:center;color:var(--muted)}
+  .config{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+  .config .campo{display:flex;flex-direction:column;gap:6px}
+  .config label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .config input{width:130px;padding:9px 11px;border-radius:9px;border:1px solid var(--input-bd);
+    background:var(--input-bg);color:var(--txt);font:inherit;font-size:13.5px}
+  form.en-linea{display:inline}
+  .pildora{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;font-weight:600;
+    border:1px solid var(--line);background:var(--card2);color:var(--muted);white-space:nowrap}
+  .pildora.eje{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+  .pildora.fin{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+  @media(max-width:640px){table{min-width:0} thead{display:none} tr{display:block;border-bottom:1px solid var(--line);padding:10px 4px}
+    td{display:block;border:0;padding:5px 12px}
+    td::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  {% if mensaje == "eliminado" %}
+  <div class="aviso" style="margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--ok-bg);
+    color:var(--ok);border:1px solid var(--line)">Proyecto eliminado.</div>
+  {% endif %}
+
+  <div class="kpis">
+    <div class="kpi">
+      <div class="et">Ventas proyectos (USD)</div>
+      <div class="val">{{ dinero(resumen.ventas, 'USD') }}</div>
+      <div class="sub">{{ resumen.n }} proyecto(s)</div>
+    </div>
+    <div class="kpi">
+      <div class="et">Inversión total (USD)</div>
+      <div class="val">{{ dinero(resumen.inversion, 'USD') }}</div>
+      <div class="sub">≈ {{ dinero(resumen.inversion * tasa, 'DOP') }}</div>
+    </div>
+    <div class="kpi ok">
+      <div class="et">Ganancia neta (USD)</div>
+      <div class="val">{{ dinero(resumen.ganancia, 'USD') }}</div>
+      <div class="sub">ventas − inversión</div>
+    </div>
+    <div class="kpi {% if resumen.margen >= 0.3 %}ok{% else %}mal{% endif %}">
+      <div class="et">Margen global</div>
+      <div class="val">{{ "%.1f"|format(resumen.margen * 100) }}%</div>
+      <div class="sub">ganancia / ventas</div>
+    </div>
+  </div>
+
+  <section>
+    <div class="barra">
+      <div class="crece">
+        <b style="font-size:14px">Proyectos de inversión ({{ proyectos|length }})</b>
+        <small>Venta en USD frente a la inversión multimoneda (USD/RD$) por cliente.</small>
+      </div>
+      <a class="btn primario" href="/inversiones/nuevo">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> Nuevo proyecto</a>
+    </div>
+
+    {% if proyectos %}
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr>
+          <th>Cliente</th><th>Proyecto</th><th>Estado</th>
+          <th class="num">Venta (USD)</th><th class="num">Inversión (USD)</th>
+          <th class="num">Ganancia (USD)</th><th class="num">Margen</th>
+          <th class="num">Cobrado</th><th class="num">Por cobrar</th><th></th>
+        </tr></thead>
+        <tbody>
+        {% for p in proyectos %}
+          <tr>
+            <td data-label="Cliente"><b>{{ p.codigo or "—" }}</b>{{ p.cliente or "—" }}</td>
+            <td data-label="Proyecto">{{ p.proyecto or "—" }}</td>
+            <td data-label="Estado">
+              {% if p.estado == 'Finalizado / Cobrado' %}<span class="pildora fin">{% elif p.estado == 'En Ejecución' %}<span class="pildora eje">{% else %}<span class="pildora">{% endif %}
+              {{ p.estado or "—" }}</span></td>
+            <td class="num" data-label="Venta">{{ dinero(p.precio_venta, 'USD') }}</td>
+            <td class="num" data-label="Inversión">{{ dinero(p.inversion_usd, 'USD') }}</td>
+            <td class="num" data-label="Ganancia"><b>{{ dinero(p.ganancia, 'USD') }}</b></td>
+            <td class="num" data-label="Margen">
+              <span class="margen {% if p.margen >= 0 %}pos{% else %}neg{% endif %}">
+                {{ "%.1f"|format(p.margen * 100) }}%</span></td>
+            <td class="num" data-label="Cobrado">{{ dinero(p.cobrado, 'USD') }}</td>
+            <td class="num" data-label="Por cobrar">{{ dinero(p.por_cobrar, 'USD') }}</td>
+            <td data-label="">
+              <a class="btn mini" href="/inversiones/{{ p.id }}">Abrir</a>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="vacio"><b>Todavía no hay proyectos de inversión</b>Creá el primero con el botón de arriba.</div>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Composición consolidada de inversión por rubro</h2>
+    <div class="cuerpo">
+    {% if composicion %}
+      <div class="tabla-wrap">
+        <table style="min-width:520px">
+          <thead><tr><th>Rubro de inversión</th><th class="num">Total (USD)</th><th class="num">Equivalente (RD$)</th></tr></thead>
+          <tbody>
+          {% for c in composicion %}
+            <tr><td>{{ c.rubro }}</td>
+              <td class="num">{{ dinero(c.usd, 'USD') }}</td>
+              <td class="num">{{ dinero(c.rd, 'DOP') }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="vacio">Sin partidas registradas todavía.</div>
+    {% endif %}
+    </div>
+  </section>
+
+  <section>
+    <h2>Configuración multimoneda</h2>
+    <div class="cuerpo">
+      <form class="config" method="post" action="/inversiones/config">
+        <div class="campo">
+          <label for="tasa_referencia">Tasa de cambio referencia (1 USD = RD$)</label>
+          <input id="tasa_referencia" name="tasa_referencia" value="{{ tasa }}" inputmode="decimal">
+        </div>
+        <button class="btn" type="submit"><i class="bi bi-check2" aria-hidden="true"></i> Guardar tasa</button>
+        <small style="flex:1;min-width:180px">Se usa de respaldo cuando una partida no trae su propia tasa.</small>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

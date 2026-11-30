@@ -101,6 +101,7 @@ MODULOS = (
     ("reenviar", "Reenviar facturas"),
     ("cotizaciones", "Cotizaciones"),
     ("solicitudes", "Solicitud de Cotización"),
+    ("inversiones", "Inversión y Ganancia"),
     ("telegram", "Conexión Telegram"),
     ("usuarios", "Usuarios"),
     ("eventos", "Actividad"),
