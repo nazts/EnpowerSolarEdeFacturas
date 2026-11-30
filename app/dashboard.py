@@ -283,6 +283,23 @@ def _con_cabeceras(respuesta):
     return respuesta
 
 
+def _descarga(nombre: str, inline: bool = False) -> str:
+    """Content-Disposition limpio para PDFs: nombre ASCII de respaldo + variante
+    UTF-8 (RFC 5987). Sin esto, un nombre como 'MARÍA PÉREZ 123.pdf' llega al
+    navegador como 'MAR%C3%8DA...' y parece un archivo basura."""
+    import unicodedata
+    from urllib.parse import quote
+
+    nombre = (nombre or "documento").strip()
+    ascii_n = unicodedata.normalize("NFKD", nombre)
+    ascii_n = "".join(c for c in ascii_n if not unicodedata.combining(c))
+    ascii_n = ascii_n.replace("Ñ", "N").replace("ñ", "n")
+    ascii_n = "".join(c if (c.isascii() and c not in '"\\') else "_" for c in ascii_n)
+    ascii_n = re.sub(r"\s+", " ", ascii_n).strip(" _") or "documento"
+    tipo = "inline" if inline else "attachment"
+    return f"{tipo}; filename=\"{ascii_n}\"; filename*=UTF-8''{quote(nombre)}"
+
+
 @app.on_event("startup")
 def _preparar() -> None:
     db.init_db()
@@ -1549,7 +1566,7 @@ def cotizaciones_pdf(cotizacion_id: int, request: Request):
     nombre = f"Cotizacion {cot['numero']} {cot.get('cliente_nombre') or ''}".strip()
     nombre = re.sub(r"[^A-Za-z0-9 ._-]", "", nombre)[:80] + ".pdf"
     return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": f'inline; filename="{nombre}"',
+                    headers={"Content-Disposition": _descarga(nombre, inline=True),
                              # sin esto el navegador reusa el PDF viejo y parece
                              # que la firma no se movió
                              "Cache-Control": "no-store, must-revalidate"})
@@ -1852,7 +1869,8 @@ def ver_pdf(factura_id: int):
         ruta = Path(guardada).resolve()
         # solo se sirven PDFs de la carpeta del proyecto (nada de rutas de fuera)
         if ruta.is_relative_to(config.FACTURAS_DIR.resolve()) and ruta.exists():
-            return FileResponse(str(ruta), media_type="application/pdf", filename=ruta.name)
+            return FileResponse(str(ruta), media_type="application/pdf",
+                                headers={"Content-Disposition": _descarga(ruta.name)})
 
     if fila["tg_file_id"]:
         try:
@@ -1861,7 +1879,7 @@ def ver_pdf(factura_id: int):
             raise HTTPException(502, f"No se pudo recuperar el PDF de Telegram: {exc}") from None
         nombre = Path(guardada).name if guardada else f"{fila['nic']} {fila['ref_pago']}.pdf"
         return Response(contenido, media_type="application/pdf",
-                        headers={"Content-Disposition": f'inline; filename="{nombre}"'})
+                        headers={"Content-Disposition": _descarga(nombre, inline=True)})
 
     # 3) no quedo copia: se intenta bajar del portal en este momento y se sirve
     #    directo al navegador SIN guardarlo (no ocupa espacio en el servidor)
@@ -1892,7 +1910,7 @@ def ver_pdf(factura_id: int):
                      f"(NIC {fila['nic']}): {str(exc)[:160]}") from None
         nombre = Path(guardada).name if guardada else f"{fila['nic']} {fila['ref_pago']}.pdf"
         return Response(contenido, media_type="application/pdf",
-                        headers={"Content-Disposition": f'inline; filename="{nombre}"',
+                        headers={"Content-Disposition": _descarga(nombre, inline=True),
                                  "Cache-Control": "no-store"})
 
     raise HTTPException(
@@ -2392,7 +2410,7 @@ def solicitud_pdf(request: Request, sid: int):
     nombre = (s.get("numero") or "solicitud").replace("/", "-")
     return Response(pdf, media_type="application/pdf", headers={
         "Cache-Control": "no-store",
-        "Content-Disposition": f'inline; filename="{nombre}.pdf"',
+        "Content-Disposition": _descarga(f"{nombre}.pdf", inline=True),
     })
 
 
