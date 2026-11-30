@@ -50,6 +50,53 @@ def _material_por_nombre(conn, nombre: str, mapa: dict[str, int], precio=0.0,
     return mid
 
 
+def _num_csv(v) -> float | None:
+    """'$1,546.61 ' -> 1546.61; '-', '$-' o vacío -> None."""
+    if v is None:
+        return None
+    t = str(v).replace("$", "").replace(",", "").strip()
+    if not t or t in ("-", "—", "–"):
+        return None
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def importar_precios_csv(conn, ruta: Path) -> dict:
+    """Siembra los materiales desde el CSV exportado de la hoja PRECIOS.
+
+    Columnas: A nombre, D precio con ITBIS, E factor, F precio (el editable).
+    Se usa F si trae número, si no D. Es idempotente: los nombres que ya existen
+    se saltan (no se pisa el histórico). Los materiales sin precio se crean igual,
+    pero sin entrada de precio.
+    """
+    import csv
+
+    mapa = _materiales_existentes(conn)
+    res = {"precios": 0, "errores": []}
+    with open(ruta, encoding="cp1252", newline="") as fh:
+        for fila in csv.reader(fh):
+            if not fila or not fila[0].strip():
+                continue
+            clave = fila[0].strip()
+            if clave in mapa:
+                continue
+            precio = _num_csv(fila[5]) if len(fila) > 5 else None
+            if precio is None and len(fila) > 3:
+                precio = _num_csv(fila[3])
+            factor = _num_csv(fila[4]) if len(fila) > 4 else None
+            factor = factor if (factor and factor > 0) else 1.18
+            datos = {"nombre": clave, "unidad": "Unidad", "factor": factor}
+            if precio is not None:
+                datos["precio"] = precio
+            mid = db.guardar_material(conn, datos)
+            mapa[clave] = mid
+            res["precios"] += 1
+    conn.commit()
+    return res
+
+
 def importar(conn, ruta: Path) -> dict:
     import openpyxl
 
@@ -112,13 +159,17 @@ def importar(conn, ruta: Path) -> dict:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        raise SystemExit("Uso: python -m app.gestion_import <ruta al xlsx>")
+        raise SystemExit("Uso: python -m app.gestion_import <ruta al .xlsx o .csv>")
     ruta = Path(sys.argv[1])
     if not ruta.exists():
         raise SystemExit(f"No existe: {ruta}")
     with db.sesion() as conn:
-        r = importar(conn, ruta)
-    print(f"precios: {r['precios']} | solicitudes: {r['solicitudes']} | "
-          f"items: {r['items']}")
+        if ruta.suffix.lower() == ".csv":
+            r = importar_precios_csv(conn, ruta)
+            print(f"precios: {r['precios']}")
+        else:
+            r = importar(conn, ruta)
+            print(f"precios: {r['precios']} | solicitudes: {r['solicitudes']} | "
+                  f"items: {r['items']}")
     if r["errores"]:
         print("errores:", "; ".join(r["errores"]))
