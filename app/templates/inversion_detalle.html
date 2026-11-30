@@ -40,6 +40,8 @@
   form.en-linea{display:inline}
   .pildora{display:inline-block;padding:3px 10px;border-radius:20px;font-size:11.5px;font-weight:600;
     border:1px solid var(--line);background:var(--card2);color:var(--muted)}
+  .pildora.eje{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+  .pildora.fin{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
   .rejilla{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px}
   .campo{display:flex;flex-direction:column;gap:5px}
   .campo label{font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
@@ -66,7 +68,11 @@
       <b style="font-size:15px">{{ p.codigo }} — {{ p.cliente }}</b>
       <small>{{ p.proyecto or "Sin proyecto" }}</small>
     </div>
-    <span class="pildora">{{ p.estado }}</span>
+    {% if p.estado == 'Finalizado' %}<span class="pildora fin">{% elif p.estado == 'En Ejecución' %}<span class="pildora eje">{% else %}<span class="pildora">{% endif %}{{ p.estado }}</span>
+    {% if p.estado_cobro == 'Cobrado' %}<span class="pildora fin">Cobrado</span>
+    {% elif p.estado_cobro == 'Cobro parcial' %}<span class="pildora eje">Cobro parcial</span>
+    {% elif p.estado_cobro == 'Sin venta' %}<span class="pildora">Sin venta</span>
+    {% else %}<span class="pildora">Sin cobrar</span>{% endif %}
     <a class="btn" href="/inversiones"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</a>
   </div>
 

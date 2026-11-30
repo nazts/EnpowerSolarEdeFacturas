@@ -96,7 +96,7 @@
     <div class="tabla-wrap">
       <table>
         <thead><tr>
-          <th>Cliente</th><th>Proyecto</th><th>Estado</th>
+          <th>Cliente</th><th>Proyecto</th><th>Estado</th><th>Cobro</th>
           <th class="num">Venta (USD)</th><th class="num">Inversión (USD)</th>
           <th class="num">Ganancia (USD)</th><th class="num">Margen</th>
           <th class="num">Cobrado</th><th class="num">Por cobrar</th><th></th>
@@ -107,8 +107,13 @@
             <td data-label="Cliente"><b>{{ p.codigo or "—" }}</b>{{ p.cliente or "—" }}</td>
             <td data-label="Proyecto">{{ p.proyecto or "—" }}</td>
             <td data-label="Estado">
-              {% if p.estado == 'Finalizado / Cobrado' %}<span class="pildora fin">{% elif p.estado == 'En Ejecución' %}<span class="pildora eje">{% else %}<span class="pildora">{% endif %}
+              {% if p.estado == 'Finalizado' %}<span class="pildora fin">{% elif p.estado == 'En Ejecución' %}<span class="pildora eje">{% else %}<span class="pildora">{% endif %}
               {{ p.estado or "—" }}</span></td>
+            <td data-label="Cobro">
+              {% if p.estado_cobro == 'Cobrado' %}<span class="pildora fin">Cobrado</span>
+              {% elif p.estado_cobro == 'Cobro parcial' %}<span class="pildora eje">Cobro parcial</span>
+              {% elif p.estado_cobro == 'Sin venta' %}<span class="pildora">Sin venta</span>
+              {% else %}<span class="pildora">Sin cobrar</span>{% endif %}</td>
             <td class="num" data-label="Venta">{{ dinero(p.precio_venta, 'USD') }}</td>
             <td class="num" data-label="Inversión">{{ dinero(p.inversion_usd, 'USD') }}</td>
             <td class="num" data-label="Ganancia"><b>{{ dinero(p.ganancia, 'USD') }}</b></td>

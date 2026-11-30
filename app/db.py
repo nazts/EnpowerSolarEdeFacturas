@@ -657,9 +657,22 @@ RUBROS_INVERSION = (
     "5. Contratistas y Subcontratos",
 )
 
-ESTADOS_PROYECTO = ("Cotizado / Por Iniciar", "En Ejecución", "Finalizado / Cobrado")
+ESTADOS_PROYECTO = ("Cotizado / Por Iniciar", "En Ejecución", "Finalizado")
 
 TASA_REFERENCIA_DEFECTO = 60.5
+
+
+def estado_cobro(cobrado: float, venta: float) -> str:
+    """Estado de cobro derivado del dinero: Sin cobrar / Cobro parcial / Cobrado."""
+    cobrado = float(cobrado or 0)
+    venta = float(venta or 0)
+    if venta <= 0:
+        return "Sin venta"
+    if cobrado >= venta - 0.005:   # tolerancia de redondeo
+        return "Cobrado"
+    if cobrado > 0:
+        return "Cobro parcial"
+    return "Sin cobrar"
 
 
 def convertir_moneda(total_origen: float, moneda, tasa: float) -> tuple[float, float]:
@@ -712,6 +725,7 @@ def _proyecto_con_totales(conn, fila) -> dict:
         "inversion_usd": inv_usd, "inversion_rd": inv_rd, "por_rubro": por_rubro,
         "ganancia": ganancia, "margen": (ganancia / venta) if venta else 0.0,
         "por_cobrar": venta - cobrado, "flujo": cobrado - inv_usd,
+        "estado_cobro": estado_cobro(cobrado, venta),
     })
     return d
 
