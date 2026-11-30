@@ -42,7 +42,7 @@
       </div>
       <a class="btn" href="/solicitudes/precios"><i class="bi bi-tags" aria-hidden="true"></i> Precios</a>
       {% set u = request.state.usuario if request and request.state else None %}
-      {% if u and u.puede_operar %}
+      {% if u and u.puede_editar('solicitudes') %}
       <a class="btn primario" href="/solicitudes/nueva"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva solicitud</a>
       {% endif %}
     </div>
@@ -63,7 +63,7 @@
               <a class="mini" href="/solicitudes/{{ s.id }}.pdf" target="_blank" rel="noopener">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</a>
               {% set u = request.state.usuario if request and request.state else None %}
-              {% if u and u.es_admin %}
+              {% if u and u.puede_editar('solicitudes') %}
               <form class="en-linea" method="post" action="/solicitudes/{{ s.id }}/eliminar"
                     onsubmit="return confirm('¿Eliminar la solicitud {{ s.numero }}?')" style="display:inline">
                 <button class="mini peligro" type="submit" aria-label="Eliminar"><i class="bi bi-trash" aria-hidden="true"></i></button>
