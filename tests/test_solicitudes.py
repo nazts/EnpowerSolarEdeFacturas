@@ -226,3 +226,47 @@ def test_importar_excel_siembra_precios_y_solicitudes(db_path, tmp_path):
     with db.sesion() as conn:
         s = db.obtener_solicitud(conn, solicitudes[0]["id"])
     assert s["items"][0]["material_id"] is not None
+
+
+# ---------------------------------------------------------------- suplidores
+def test_suplidor_se_crea_y_se_actualiza_por_nombre(db_path):
+    with db.sesion() as conn:
+        a = db.guardar_suplidor(conn, "SUNIX", "buen precio")
+        b = db.guardar_suplidor(conn, "SUNIX", "tarda en entregar")   # mismo nombre: actualiza
+        assert a == b
+        sup = db.lista_suplidores(conn)
+    assert len(sup) == 1 and sup[0]["nombre"] == "SUNIX"
+    assert sup[0]["nota"] == "tarda en entregar"
+
+
+def test_items_guardan_el_suplidor_y_la_comparacion_los_jala(db_path):
+    with db.sesion() as conn:
+        sup_a = db.guardar_suplidor(conn, "SUNIX")
+        sup_b = db.guardar_suplidor(conn, "WECO")
+        sid = db.crear_solicitud(conn, {"nombre": "PRUEBA COMPARAR"})
+        db.guardar_items_solicitud(conn, sid, [
+            {"descripcion": "PANEL 590W", "precio": 50, "cantidad": 10,
+             "material_id": None, "suplidor_id": sup_a},
+            {"descripcion": "INVERSOR", "precio": 30, "cantidad": 2,
+             "material_id": None, "suplidor_id": sup_b},
+        ])
+
+        filas = db.comparacion_precios(conn)
+        solo_sunix = db.comparacion_precios(conn, suplidor_id=sup_a)
+
+        s = db.obtener_solicitud(conn, sid)
+
+    assert {f["suplidor"] for f in filas} == {"SUNIX", "WECO"}
+    assert all(f["suplidor"] == "SUNIX" for f in solo_sunix)
+    assert s["items"][0]["suplidor_id"] == sup_a
+
+
+def test_eliminar_suplidor_deja_los_renglones_sin_suplidor(db_path):
+    with db.sesion() as conn:
+        sup = db.guardar_suplidor(conn, "TEMPORAL")
+        sid = db.crear_solicitud(conn, {"nombre": "X"})
+        db.guardar_items_solicitud(conn, sid, [
+            {"descripcion": "CABLE", "precio": 5, "cantidad": 1, "suplidor_id": sup}])
+        db.eliminar_suplidor(conn, sup)
+        s = db.obtener_solicitud(conn, sid)
+    assert s["items"][0]["suplidor_id"] is None

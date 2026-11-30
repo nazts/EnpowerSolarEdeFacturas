@@ -237,10 +237,18 @@ CREATE TABLE IF NOT EXISTS solicitud_items (
     precio       REAL NOT NULL DEFAULT 0,
     cantidad     REAL NOT NULL DEFAULT 1,
     importe      REAL NOT NULL DEFAULT 0,
-    orden        INTEGER NOT NULL DEFAULT 0
+    orden        INTEGER NOT NULL DEFAULT 0,
+    suplidor_id  INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_solicitud_items_sid ON solicitud_items(solicitud_id);
+
+CREATE TABLE IF NOT EXISTS suplidores (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre     TEXT NOT NULL UNIQUE,
+    nota       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -336,6 +344,7 @@ def migrar(conn: sqlite3.Connection) -> None:
             "eps_w": "REAL", "external_w": "REAL", "bat_voltage": "REAL",
             "bat_current": "REAL", "charge_current": "REAL", "discharge_current": "REAL",
         })
+        _asegurar_columnas(conn, "solicitud_items", {"suplidor_id": "BIGINT"})
         conn.commit()
         return
     columnas_eventos = {r[1] for r in conn.execute("PRAGMA table_info(eventos)")}
@@ -364,6 +373,9 @@ def migrar(conn: sqlite3.Connection) -> None:
     columnas_proy = {r[1] for r in conn.execute("PRAGMA table_info(proyectos)")}
     if "tipo" not in columnas_proy:
         conn.execute("ALTER TABLE proyectos ADD COLUMN tipo TEXT NOT NULL DEFAULT ''")
+    columnas_items = {r[1] for r in conn.execute("PRAGMA table_info(solicitud_items)")}
+    if "suplidor_id" not in columnas_items:
+        conn.execute("ALTER TABLE solicitud_items ADD COLUMN suplidor_id INTEGER")
     conn.commit()
 
 
@@ -1482,12 +1494,17 @@ def guardar_items_solicitud(conn, sid: int, items: list[dict]) -> None:
             cantidad = float(it.get("cantidad") or 0)
         except (TypeError, ValueError):
             cantidad = 0.0
+        try:
+            suplidor_id = int(it["suplidor_id"]) if it.get("suplidor_id") not in (None, "", "0") else None
+        except (TypeError, ValueError):
+            suplidor_id = None
         conn.execute(
             "INSERT INTO solicitud_items (solicitud_id, material_id, descripcion, "
-            "unidad, precio, cantidad, importe, orden) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "unidad, precio, cantidad, importe, orden, suplidor_id) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (sid, it.get("material_id"), descripcion,
              (it.get("unidad") or "Unidad").strip() or "Unidad",
-             precio, cantidad, round(precio * cantidad, 4), orden))
+             precio, cantidad, round(precio * cantidad, 4), orden, suplidor_id))
     conn.commit()
 
 
@@ -1507,3 +1524,60 @@ def eliminar_solicitud(conn, sid: int) -> None:
     conn.execute("DELETE FROM solicitud_items WHERE solicitud_id=?", (sid,))
     conn.execute("DELETE FROM solicitudes WHERE id=?", (sid,))
     conn.commit()
+
+
+# ------------------------------------------------------------------ suplidores
+def lista_suplidores(conn) -> list[dict]:
+    return [dict(f) for f in conn.execute(
+        "SELECT * FROM suplidores ORDER BY nombre").fetchall()]
+
+
+def guardar_suplidor(conn, nombre: str, nota: str = "", sid: int | None = None) -> int:
+    """Crea o actualiza un suplidor. Por nombre es upsert (no duplica)."""
+    nombre = (nombre or "").strip()
+    nota = (nota or "").strip()
+    if sid:
+        conn.execute("UPDATE suplidores SET nombre=?, nota=? WHERE id=?",
+                     (nombre, nota, int(sid)))
+        conn.commit()
+        return int(sid)
+    existente = conn.execute("SELECT id FROM suplidores WHERE nombre = ?",
+                             (nombre,)).fetchone()
+    if existente:
+        conn.execute("UPDATE suplidores SET nota=? WHERE id=?", (nota, existente["id"]))
+        conn.commit()
+        return int(existente["id"])
+    nuevo = conn.execute(
+        "INSERT INTO suplidores (nombre, nota, created_at) VALUES (?, ?, ?)",
+        (nombre, nota, ahora())).lastrowid
+    conn.commit()
+    return int(nuevo)
+
+
+def eliminar_suplidor(conn, sid: int) -> None:
+    conn.execute("UPDATE solicitud_items SET suplidor_id = NULL WHERE suplidor_id = ?",
+                 (sid,))
+    conn.execute("DELETE FROM suplidores WHERE id = ?", (sid,))
+    conn.commit()
+
+
+def comparacion_precios(conn, suplidor_id: int | None = None) -> list[dict]:
+    """Ítems de solicitudes con suplidor asignado, para comparar precios.
+
+    Trae cada renglón con su solicitud y suplidor (mixto o de un solo suplidor).
+    """
+    sql = (
+        "SELECT i.id, i.material_id, i.descripcion, i.unidad, i.precio, i.cantidad, "
+        "       i.suplidor_id, s.nombre AS suplidor, s.nota, "
+        "       sol.numero AS solicitud_numero, sol.id AS solicitud_id "
+        "FROM solicitud_items i "
+        "JOIN solicitudes sol ON sol.id = i.solicitud_id "
+        "LEFT JOIN suplidores s ON s.id = i.suplidor_id "
+        "WHERE i.suplidor_id IS NOT NULL "
+    )
+    args: list = []
+    if suplidor_id:
+        sql += "AND i.suplidor_id = ? "
+        args.append(int(suplidor_id))
+    sql += "ORDER BY s.nombre, i.descripcion, sol.numero"
+    return [dict(f) for f in conn.execute(sql, args).fetchall()]

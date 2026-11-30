@@ -210,6 +210,14 @@ CREATE TABLE IF NOT EXISTS solicitud_items (
     precio       DOUBLE PRECISION NOT NULL DEFAULT 0,
     cantidad     DOUBLE PRECISION NOT NULL DEFAULT 1,
     importe      DOUBLE PRECISION NOT NULL DEFAULT 0,
-    orden        INTEGER NOT NULL DEFAULT 0
+    orden        INTEGER NOT NULL DEFAULT 0,
+    suplidor_id  BIGINT
 );
 CREATE INDEX IF NOT EXISTS idx_solicitud_items_sid ON solicitud_items(solicitud_id);
+
+CREATE TABLE IF NOT EXISTS suplidores (
+    id         BIGSERIAL PRIMARY KEY,
+    nombre     TEXT NOT NULL UNIQUE,
+    nota       TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT ''
+);

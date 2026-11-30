@@ -117,7 +117,7 @@
       </div>
     </div>
     <table class="items">
-      <thead><tr><th style="width:34px">Ítem</th><th>Descripción</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th></th></tr></thead>
+      <thead><tr><th style="width:34px">Ítem</th><th>Descripción</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th>Suplidor</th><th></th></tr></thead>
       <tbody id="listaItems"></tbody>
     </table>
     <div class="pie">
@@ -146,7 +146,16 @@
 (function(){
   var MATERIALES = {{ materiales|tojson }};
   var ITEMS = {{ solicitud['items']|tojson }};
+  var SUPLIDORES = {{ suplidores|tojson }};
   var lista = document.getElementById('listaItems');
+
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+  function opcionesSuplidor(){
+    var s = '<option value="">— sin suplidor —</option>';
+    SUPLIDORES.forEach(function(sp){ s += '<option value="' + sp.id + '">' + esc(sp.nombre) + '</option>'; });
+    return s;
+  }
 
   function filaVacia(){
     return '<tr>' +
@@ -156,6 +165,7 @@
       '<td class="num"><input class="precio" type="number" step="0.01" min="0" value="0" style="width:92px"></td>' +
       '<td class="num"><input class="cant" type="number" step="any" min="0" value="1" style="width:66px"></td>' +
       '<td class="num"><input class="importe" type="text" readonly value="0.00"></td>' +
+      '<td><select class="suplidor" style="width:130px">' + opcionesSuplidor() + '</select></td>' +
       '<td><button class="quitar" type="button" title="Quitar" aria-label="Quitar"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>' +
       '</tr>';
   }
@@ -170,6 +180,7 @@
       tr.querySelector('.unidad').value = it.unidad || 'Unidad';
       tr.querySelector('.precio').value = it.precio || 0;
       tr.querySelector('.cant').value = it.cantidad || 1;
+      tr.querySelector('.suplidor').value = it.suplidor_id || '';
       lista.appendChild(tr);
     });
     reenumerar(); calcular();
@@ -181,7 +192,8 @@
       descripcion: tr.querySelector('.desc').value.trim(),
       unidad: tr.querySelector('.unidad').value.trim() || 'Unidad',
       precio: parseFloat(tr.querySelector('.precio').value) || 0,
-      cantidad: parseFloat(tr.querySelector('.cant').value) || 0
+      cantidad: parseFloat(tr.querySelector('.cant').value) || 0,
+      suplidor_id: tr.querySelector('.suplidor').value ? Number(tr.querySelector('.suplidor').value) : null
     };
   }
 

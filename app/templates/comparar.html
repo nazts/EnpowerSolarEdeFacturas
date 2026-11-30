@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block titulo %}Comparar precios · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:16px}
+  .barra{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:14px 18px;
+    border-bottom:1px solid var(--line);background:var(--card2)}
+  .barra .crece{flex:1;min-width:180px}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  select{width:auto;min-width:180px;padding:8px 10px;border-radius:9px;border:1px solid var(--input-bd,#8A7B5E);
+    background:var(--input-bg,#FFFDF9);color:var(--txt);font:inherit;font-size:13px;box-sizing:border-box}
+  .suplidor-cab{display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+    padding:12px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
+  .suplidor-cab b{font-size:14.5px}
+  .nota{color:var(--muted);font-size:12.5px;font-style:italic}
+  .tabla-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}
+  th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  tbody tr:hover{background:var(--hover)}
+  td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:8px;
+    padding:5px 9px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
+  .mini:hover{border-color:var(--accent)}
+  .vacio{padding:30px;text-align:center;color:var(--muted)}
+  .resumen{padding:12px 18px;font-size:12.5px;color:var(--muted)}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  <section>
+    <div class="barra">
+      <div class="crece">
+        <b style="font-size:14px">Comparar precios por suplidor</b>
+        <small>Jala los materiales de las solicitudes (mixtas o de un solo suplidor) y los agrupa por suplidor.</small>
+      </div>
+      <a class="btn" href="/solicitudes/suplidores"><i class="bi bi-people" aria-hidden="true"></i> Suplidores</a>
+      <a class="btn" href="/solicitudes"><i class="bi bi-arrow-left" aria-hidden="true"></i> Solicitudes</a>
+      <form method="get" action="/solicitudes/comparar" style="display:flex;gap:8px;align-items:center">
+        <select name="suplidor_id" onchange="this.form.submit()">
+          <option value="0">Todos los suplidores</option>
+          {% for s in suplidores %}
+          <option value="{{ s.id }}" {% if s.id == suplidor_id %}selected{% endif %}>{{ s.nombre }}</option>
+          {% endfor %}
+        </select>
+      </form>
+    </div>
+    <div class="resumen">
+      {% if suplidor_id %}{{ grupos|length }} suplidor(es) con materiales.
+      {% else %}Mostrando {{ grupos|length }} suplidor(es) con materiales.{% endif %}
+    </div>
+  </section>
+
+  {% if not grupos %}
+  <section><div class="vacio"><b>Nada que comparar todavía.</b><br>Asigná un suplidor a los renglones de una solicitud y vuelve aquí.</div></section>
+  {% endif %}
+
+  {% for g in grupos %}
+  <section>
+    <div class="suplidor-cab">
+      <b>{{ g.suplidor.nombre }}</b>
+      {% if g.suplidor.nota %}<span class="nota">Nota: {{ g.suplidor.nota }}</span>{% endif %}
+    </div>
+    <div class="tabla-wrap">
+      <table>
+        <thead><tr><th>Material / equipo</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th>Solicitud</th></tr></thead>
+        <tbody>
+        {% for it in g.renglones %}
+          <tr>
+            <td>{{ it.descripcion }}</td>
+            <td>{{ it.unidad }}</td>
+            <td class="num">RD$ {{ '%.2f'|format(it.precio) }}</td>
+            <td class="num">{{ it.cantidad }}</td>
+            <td class="num">RD$ {{ '%.2f'|format(it.precio * it.cantidad) }}</td>
+            <td><a class="mini" href="/solicitudes/{{ it.solicitud_id }}">{{ it.solicitud_numero }}</a></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

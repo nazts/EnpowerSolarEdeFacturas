@@ -2375,8 +2375,10 @@ def solicitud_editar(request: Request, sid: int):
         if not s:
             raise HTTPException(404, "Solicitud no encontrada")
         materiales = db.lista_materiales(conn, solo_activos=True)
+        suplidores = db.lista_suplidores(conn)
     return templates.TemplateResponse(request, "solicitud_editar.html", {
         "activo": "solicitudes", "solicitud": s, "materiales": materiales,
+        "suplidores": suplidores,
         "mensaje": request.query_params.get("mensaje", ""),
     })
 
@@ -2439,6 +2441,63 @@ def solicitud_pdf(request: Request, sid: int):
     return Response(pdf, media_type="application/pdf", headers={
         "Cache-Control": "no-store",
         "Content-Disposition": _descarga(f"{nombre}.pdf", inline=True),
+    })
+
+
+# ------------------------------------------------ suplidores (comparación de precios)
+@app.get("/solicitudes/suplidores")
+def suplidores_lista(request: Request):
+    requiere_modulo(request, "solicitudes")
+    with db.sesion() as conn:
+        suplidores = db.lista_suplidores(conn)
+    return templates.TemplateResponse(request, "suplidores.html", {
+        "activo": "suplidores", "suplidores": suplidores,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.post("/solicitudes/suplidores")
+def suplidores_guardar(request: Request, nombre: str = Form(""), nota: str = Form(""),
+                       sid: int = Form(0)):
+    requiere_modulo(request, "solicitudes")
+    requiere_operador(request)
+    nombre = (nombre or "").strip()
+    if not nombre:
+        return RedirectResponse("/solicitudes/suplidores?mensaje=nombre", status_code=303)
+    with db.sesion() as conn:
+        db.guardar_suplidor(conn, nombre, nota, sid=sid or None)
+        db.log_evento(conn, "info",
+                      f"Suplidor {'actualizado' if sid else 'creado'}: {nombre}")
+    return RedirectResponse("/solicitudes/suplidores?mensaje=guardado", status_code=303)
+
+
+@app.post("/solicitudes/suplidores/{sup_id:int}/eliminar")
+def suplidores_eliminar(request: Request, sup_id: int):
+    requiere_modulo(request, "solicitudes")
+    requiere_admin(request)
+    with db.sesion() as conn:
+        db.eliminar_suplidor(conn, sup_id)
+        db.log_evento(conn, "info", f"Suplidor {sup_id} eliminado")
+    return RedirectResponse("/solicitudes/suplidores?mensaje=eliminado", status_code=303)
+
+
+@app.get("/solicitudes/comparar")
+def comparar_lista(request: Request, suplidor_id: int = 0):
+    """Compara precios por suplidor, jalando los ítems de las solicitudes."""
+    requiere_modulo(request, "solicitudes")
+    with db.sesion() as conn:
+        suplidores = db.lista_suplidores(conn)
+        filas = db.comparacion_precios(conn, suplidor_id or None)
+    grupos = []
+    for sup in suplidores:
+        if suplidor_id and sup["id"] != suplidor_id:
+            continue
+        renglones = [f for f in filas if f["suplidor_id"] == sup["id"]]
+        if renglones:
+            grupos.append({"suplidor": sup, "renglones": renglones})
+    return templates.TemplateResponse(request, "comparar.html", {
+        "activo": "comparar", "suplidores": suplidores, "grupos": grupos,
+        "suplidor_id": suplidor_id or 0,
     })
 
 
