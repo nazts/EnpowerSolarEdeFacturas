@@ -237,6 +237,16 @@
       <i class="bi bi-vector-pen" aria-hidden="true"></i><span>Firmas y sellos</span></a>
     {% endif %}
 
+    <div class="grupo">Presupuestos</div>
+    {% if uu and uu.ve('presupuestos') %}
+    <a class="item{% if activo == 'presupuestos' %} activo{% endif %}" href="/presupuestos" title="Proyectos y costos"{% if activo == 'presupuestos' %} aria-current="page"{% endif %}>
+      <i class="bi bi-clipboard-data-fill" aria-hidden="true"></i><span>Proyectos y costos</span></a>
+    {% endif %}
+    {% if uu and uu.ve('precios') %}
+    <a class="item{% if activo == 'precios' %} activo{% endif %}" href="/precios" title="Inventario de precios"{% if activo == 'precios' %} aria-current="page"{% endif %}>
+      <i class="bi bi-tags-fill" aria-hidden="true"></i><span>Inventario de precios</span></a>
+    {% endif %}
+
     <div class="grupo">Módulos</div>
     {% if uu and uu.ve('clientes') %}
     <a class="item{% if activo == 'clientes' %} activo{% endif %}" href="/clientes" title="Clientes agregados"{% if activo == 'clientes' %} aria-current="page"{% endif %}>

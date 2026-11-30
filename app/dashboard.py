@@ -2283,4 +2283,247 @@ async def api_monitoreo_vincular(request: Request) -> JSONResponse:
                      (plant_id, contrato_nic))
         db.log_evento(conn, "info", f"Planta Noor {plant_id} vinculada al contrato {contrato_nic}")
         conn.commit()
+    return JSONResponse({"ok": True})# ----------------------------------------------------- presupuestos y costos
+@app.get("/precios")
+def precios_lista(request: Request):
+    """Inventario de precios: catálogo editable de materiales y equipos."""
+    requiere_modulo(request, "precios")
+    with db.sesion() as conn:
+        catalogo = db.lista_catalogo(conn)
+    return templates.TemplateResponse(request, "precios.html", {
+        "activo": "precios", "catalogo": catalogo,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.get("/api/precios")
+def api_precios(request: Request, q: str = ""):
+    """Autocompletado del catálogo (para el formulario de presupuesto)."""
+    requiere_modulo(request, "precios")
+    with db.sesion() as conn:
+        filas = db.buscar_catalogo(conn, q)
+    return JSONResponse({"items": [
+        {"id": f["id"], "nombre": f["nombre"], "precio": f["precio"], "unidad": f["unidad"]}
+        for f in filas]})
+
+
+@app.post("/precios")
+def precios_guardar(request: Request, nombre: str = Form(""), precio: str = Form("0"),
+                    unidad: str = Form("Unidad"), factor: str = Form("1.18")):
+    requiere_modulo(request, "precios")
+    requiere_operador(request)
+    with db.sesion() as conn:
+        item_id = db.guardar_catalogo_item(conn, {
+            "nombre": nombre, "precio": precio, "unidad": unidad, "factor": factor})
+        db.log_evento(conn, "info", f"Precio agregado: {nombre.strip()}")
+    return RedirectResponse("/precios?mensaje=guardado", status_code=303)
+
+
+@app.post("/api/precios/{item_id}")
+async def api_precio_editar(request: Request, item_id: int):
+    """Edición en línea de un ítem del catálogo (JSON)."""
+    requiere_modulo(request, "precios")
+    requiere_operador(request)
+    try:
+        cuerpo = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+    with db.sesion() as conn:
+        item_id = db.guardar_catalogo_item(conn, {"id": item_id, **cuerpo})
+        db.log_evento(conn, "info", f"Precio editado: {cuerpo.get('nombre', item_id)}")
+    return JSONResponse({"ok": True, "id": item_id})
+
+
+@app.post("/precios/{item_id}/eliminar")
+def precios_eliminar(request: Request, item_id: int):
+    requiere_modulo(request, "precios")
+    requiere_admin(request)
+    with db.sesion() as conn:
+        db.eliminar_catalogo_item(conn, item_id)
+        db.log_evento(conn, "info", f"Precio eliminado (id {item_id})")
+    return RedirectResponse("/precios?mensaje=eliminado", status_code=303)
+
+
+@app.get("/presupuestos")
+def presupuestos_lista(request: Request):
+    requiere_modulo(request, "presupuestos")
+    with db.sesion() as conn:
+        lista = db.lista_presupuestos(conn)
+    return templates.TemplateResponse(request, "presupuestos.html", {
+        "activo": "presupuestos", "presupuestos": lista,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.get("/presupuestos/nueva")
+def presupuesto_nueva(request: Request):
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    return templates.TemplateResponse(request, "presupuesto_editar.html", {
+        "activo": "presupuestos", "presupuesto": None, "nuevo": True,
+    })
+
+
+@app.post("/presupuestos")
+def presupuesto_crear(request: Request, nombre: str = Form(""), fecha: str = Form(""),
+                      tasa: str = Form("57.5"), notas: str = Form("")):
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    with db.sesion() as conn:
+        pid = db.crear_presupuesto(conn, {"nombre": nombre, "fecha": fecha,
+                                          "tasa": tasa, "notas": notas})
+        db.log_evento(conn, "info", f"Presupuesto creado: {nombre.strip() or pid}")
+    return RedirectResponse(f"/presupuestos/{pid}", status_code=303)
+
+
+@app.get("/presupuestos/{pid}")
+def presupuesto_editar(request: Request, pid: int):
+    requiere_modulo(request, "presupuestos")
+    with db.sesion() as conn:
+        p = db.obtener_presupuesto(conn, pid)
+        if not p:
+            raise HTTPException(404, "Presupuesto no encontrado")
+        catalogo = db.lista_catalogo(conn, solo_activos=True)
+    return templates.TemplateResponse(request, "presupuesto_editar.html", {
+        "activo": "presupuestos", "presupuesto": p, "catalogo": catalogo,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.post("/presupuestos/{pid}")
+def presupuesto_actualizar(request: Request, pid: int, nombre: str = Form(""),
+                           fecha: str = Form(""), tasa: str = Form("57.5"),
+                           notas: str = Form("")):
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    try:
+        tasa_f = float(tasa or 57.5) or 57.5
+    except (TypeError, ValueError):
+        tasa_f = 57.5
+    with db.sesion() as conn:
+        conn.execute("UPDATE presupuestos SET nombre=?, fecha=?, tasa=?, notas=? WHERE id=?",
+                     (nombre.strip(), fecha.strip(), tasa_f, notas.strip(), pid))
+        conn.commit()
+        db.log_evento(conn, "info", f"Presupuesto {pid} actualizado")
+    return RedirectResponse(f"/presupuestos/{pid}?mensaje=guardado", status_code=303)
+
+
+@app.post("/presupuestos/{pid}/items")
+async def presupuesto_items_guardar(request: Request, pid: int):
+    """Reemplaza los renglones (materiales y equipos) del presupuesto."""
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    try:
+        cuerpo = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+    items = cuerpo.get("items") or []
+    with db.sesion() as conn:
+        if not db.obtener_presupuesto(conn, pid):
+            return JSONResponse({"ok": False, "error": "Presupuesto no encontrado"},
+                                status_code=404)
+        db.guardar_items_presupuesto(conn, pid, items)
+        db.log_evento(conn, "info", f"Presupuesto {pid} actualizado",
+                      f"{len(items)} renglones")
     return JSONResponse({"ok": True})
+
+
+@app.post("/presupuestos/{pid}/eliminar")
+def presupuesto_eliminar(request: Request, pid: int):
+    requiere_modulo(request, "presupuestos")
+    requiere_admin(request)
+    with db.sesion() as conn:
+        db.eliminar_presupuesto(conn, pid)
+        db.log_evento(conn, "info", f"Presupuesto {pid} eliminado")
+    return RedirectResponse("/presupuestos?mensaje=eliminado", status_code=303)
+
+
+@app.get("/presupuestos/{pid}/desglose.pdf")
+def presupuesto_desglose(request: Request, pid: int):
+    requiere_modulo(request, "presupuestos")
+    from . import presupuesto_pdf
+
+    with db.sesion() as conn:
+        p = db.obtener_presupuesto(conn, pid)
+        if not p:
+            raise HTTPException(404, "Presupuesto no encontrado")
+    pdf = presupuesto_pdf.generar_desglose(p)
+    return Response(pdf, media_type="application/pdf", headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'inline; filename="desglose-{pid}.pdf"',
+    })
+
+
+@app.get("/presupuestos/{pid}/solicitud")
+def solicitud_form(request: Request, pid: int):
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    with db.sesion() as conn:
+        p = db.obtener_presupuesto(conn, pid)
+        if not p:
+            raise HTTPException(404, "Presupuesto no encontrado")
+        numero = db._siguiente_numero_solicitud(conn)
+    return templates.TemplateResponse(request, "solicitud.html", {
+        "activo": "presupuestos", "presupuesto": p, "numero": numero,
+    })
+
+
+@app.post("/presupuestos/{pid}/solicitud")
+def solicitud_crear(request: Request, pid: int, numero: str = Form(""), fecha: str = Form(""),
+                    moneda: str = Form("RD$"), empresa: str = Form("ENPOWER SOLAR SRL"),
+                    rnc: str = Form(""), solicitado_por: str = Form(""),
+                    correo: str = Form(""), direccion: str = Form("")):
+    requiere_modulo(request, "presupuestos")
+    requiere_operador(request)
+    with db.sesion() as conn:
+        p = db.obtener_presupuesto(conn, pid)
+        if not p:
+            raise HTTPException(404, "Presupuesto no encontrado")
+        items = [{"descripcion": it["descripcion"], "unidad": it["unidad"],
+                  "cantidad": it["cantidad"]} for it in p.get("items", [])]
+        sid = db.crear_solicitud(conn, {
+            "numero": numero, "fecha": fecha, "moneda": moneda, "empresa": empresa,
+            "rnc": rnc, "solicitado_por": solicitado_por, "correo": correo,
+            "direccion": direccion, "presupuesto_id": pid,
+        }, items)
+        db.log_evento(conn, "info", f"Solicitud de cotización {numero or sid} creada",
+                      f"desde presupuesto {pid}, {len(items)} ítems")
+    return RedirectResponse(f"/solicitudes/{sid}.pdf", status_code=303)
+
+
+@app.get("/solicitudes")
+def solicitudes_lista(request: Request):
+    requiere_modulo(request, "presupuestos")
+    with db.sesion() as conn:
+        lista = db.lista_solicitudes(conn)
+    return templates.TemplateResponse(request, "solicitudes.html", {
+        "activo": "presupuestos", "solicitudes": lista,
+        "mensaje": request.query_params.get("mensaje", ""),
+    })
+
+
+@app.get("/solicitudes/{sid}.pdf")
+def solicitud_pdf(request: Request, sid: int):
+    requiere_modulo(request, "presupuestos")
+    from . import presupuesto_pdf
+
+    with db.sesion() as conn:
+        s = db.obtener_solicitud(conn, sid)
+        if not s:
+            raise HTTPException(404, "Solicitud no encontrada")
+    pdf = presupuesto_pdf.generar_solicitud(s)
+    nombre = (s["numero"] or "solicitud").replace("/", "-")
+    return Response(pdf, media_type="application/pdf", headers={
+        "Cache-Control": "no-store",
+        "Content-Disposition": f'inline; filename="{nombre}.pdf"',
+    })
+
+
+@app.post("/solicitudes/{sid}/eliminar")
+def solicitud_eliminar(request: Request, sid: int):
+    requiere_modulo(request, "presupuestos")
+    requiere_admin(request)
+    with db.sesion() as conn:
+        db.eliminar_solicitud(conn, sid)
+        db.log_evento(conn, "info", f"Solicitud {sid} eliminada")
+    return RedirectResponse("/solicitudes?mensaje=eliminado", status_code=303)

@@ -165,3 +165,54 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
     creado_por        TEXT NOT NULL DEFAULT '',
     created_at        TEXT NOT NULL DEFAULT ''
 );
+
+
+CREATE TABLE IF NOT EXISTS catalogo_materiales (
+    id         BIGSERIAL PRIMARY KEY,
+    nombre     TEXT NOT NULL UNIQUE,
+    precio     DOUBLE PRECISION NOT NULL DEFAULT 0,
+    factor     DOUBLE PRECISION NOT NULL DEFAULT 1.18,
+    unidad     TEXT NOT NULL DEFAULT 'Unidad',
+    activo     INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS presupuestos (
+    id         BIGSERIAL PRIMARY KEY,
+    nombre     TEXT NOT NULL DEFAULT '',
+    fecha      TEXT NOT NULL DEFAULT '',
+    tasa       DOUBLE PRECISION NOT NULL DEFAULT 57.5,
+    estado     TEXT NOT NULL DEFAULT 'borrador',
+    notas      TEXT NOT NULL DEFAULT '',
+    creado_por TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS presupuesto_items (
+    id             BIGSERIAL PRIMARY KEY,
+    presupuesto_id BIGINT NOT NULL,
+    tipo           TEXT NOT NULL DEFAULT 'material',
+    descripcion    TEXT NOT NULL DEFAULT '',
+    unidad         TEXT NOT NULL DEFAULT 'Unidad',
+    precio         DOUBLE PRECISION NOT NULL DEFAULT 0,
+    cantidad       DOUBLE PRECISION NOT NULL DEFAULT 1,
+    importe        DOUBLE PRECISION NOT NULL DEFAULT 0,
+    orden          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_presupuesto_items_pid ON presupuesto_items(presupuesto_id);
+
+CREATE TABLE IF NOT EXISTS solicitudes (
+    id             BIGSERIAL PRIMARY KEY,
+    numero         TEXT NOT NULL UNIQUE,
+    fecha          TEXT NOT NULL DEFAULT '',
+    moneda         TEXT NOT NULL DEFAULT 'RD$',
+    empresa        TEXT NOT NULL DEFAULT '',
+    rnc            TEXT NOT NULL DEFAULT '',
+    solicitado_por TEXT NOT NULL DEFAULT '',
+    correo         TEXT NOT NULL DEFAULT '',
+    direccion      TEXT NOT NULL DEFAULT '',
+    presupuesto_id BIGINT,
+    items          TEXT NOT NULL DEFAULT '[]',
+    creado_por     TEXT NOT NULL DEFAULT '',
+    created_at     TEXT NOT NULL DEFAULT ''
+);

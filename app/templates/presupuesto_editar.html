@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block titulo %}{% if presupuesto %}{{ presupuesto.nombre or 'Presupuesto' }}{% else %}Nuevo proyecto{% endif %} · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .cabecera{display:grid;grid-template-columns:2fr 140px 130px;gap:12px;align-items:end;
+    padding:16px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
+  .cabecera .notas{grid-column:1/-1}
+  .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .campo label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  input,select,textarea{width:100%;min-width:0;padding:8px 10px;border-radius:9px;
+    border:1px solid var(--input-bd,#8A7B5E);background:var(--input-bg,#FFFDF9);color:var(--txt);
+    font:inherit;font-size:13px;box-sizing:border-box}
+  textarea{resize:vertical}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ok-bg)}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;
+    display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:8px;
+    padding:6px 10px;font-size:12.5px;cursor:pointer;text-decoration:none;display:inline-flex;
+    align-items:center;gap:6px}
+  .mini:hover{border-color:var(--accent)}
+  .mini.peligro{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
+  .columnas{display:grid;grid-template-columns:1fr 1fr;gap:0}
+  @media(max-width:860px){.columnas{grid-template-columns:1fr}.cabecera{grid-template-columns:1fr 1fr}}
+  .col{border:1px solid var(--line);padding:16px 18px}
+  .col + .col{border-left:0}
+  @media(max-width:860px){.col + .col{border-left:1px solid var(--line);border-top:0}}
+  .col h3{margin:0 0 4px;font-size:13.5px;color:var(--accent);display:flex;align-items:center;gap:8px}
+  .col h3 small{color:var(--muted);font-weight:400}
+  .col .sub{color:var(--muted);font-size:11.5px;margin-bottom:10px}
+  table.items{width:100%;border-collapse:collapse;font-size:12.5px}
+  table.items th,table.items td{padding:5px 6px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  table.items th{color:var(--muted);font-weight:600;font-size:10.5px;text-transform:uppercase;letter-spacing:.5px}
+  table.items input{padding:6px 7px;font-size:12.5px}
+  table.items td.num{text-align:right;font-variant-numeric:tabular-nums}
+  table.items .importe{background:transparent;border:0;text-align:right;font-weight:600;width:90px}
+  table.items .quitar{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px}
+  table.items .quitar:hover{color:var(--bad)}
+  .total{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:10px 12px;
+    border-radius:10px;background:var(--card2);font-size:13px}
+  .total b{font-size:15px;color:var(--accent);font-variant-numeric:tabular-nums}
+  .pie{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:16px 18px}
+  .aviso{margin:0 0 16px;padding:12px 16px;border-radius:12px;background:var(--ok-bg);color:var(--ok);
+    border:1px solid var(--line);font-size:13.5px}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  {% if mensaje == "guardado" %}<div class="aviso">Presupuesto guardado.</div>{% endif %}
+
+  {% if not presupuesto %}
+  {# ---------- alta: sólo los datos del encabezado ---------- #}
+  <section>
+    <form method="post" action="/presupuestos" data-cargando="Creando…">
+      <div class="cabecera">
+        <div class="campo">
+          <label for="nombre">Cliente / nombre del proyecto</label>
+          <input id="nombre" name="nombre" type="text" placeholder="P. ej. ALEX CARNICERIA" required autofocus>
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date">
+        </div>
+        <div class="campo">
+          <label for="tasa">Tasa DOP/USD</label>
+          <input id="tasa" name="tasa" type="number" step="0.01" min="0" value="57.5">
+        </div>
+        <div class="campo notas">
+          <label for="notas">Notas</label>
+          <input id="notas" name="notas" type="text" placeholder="Notas internas (opcional)">
+        </div>
+      </div>
+      <div class="pie">
+        <a class="btn" href="/presupuestos">Cancelar</a>
+        <button class="btn primario" type="submit"><i class="bi bi-arrow-right" aria-hidden="true"></i> Crear y agregar renglones</button>
+      </div>
+    </form>
+  </section>
+
+  {% else %}
+  {# ---------- edición: encabezado + dos listas ---------- #}
+  <form method="post" action="/presupuestos/{{ presupuesto.id }}" data-cargando="Guardando…">
+    <section style="margin-bottom:16px">
+      <div class="cabecera">
+        <div class="campo">
+          <label for="nombre">Cliente / nombre del proyecto</label>
+          <input id="nombre" name="nombre" type="text" value="{{ presupuesto.nombre }}" required>
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date" value="{{ presupuesto.fecha }}">
+        </div>
+        <div class="campo">
+          <label for="tasa">Tasa DOP/USD</label>
+          <input id="tasa" name="tasa" type="number" step="0.01" min="0" value="{{ '%.2f'|format(presupuesto.tasa) }}">
+        </div>
+        <div class="campo notas">
+          <label for="notas">Notas</label>
+          <input id="notas" name="notas" type="text" value="{{ presupuesto.notas }}">
+        </div>
+      </div>
+      <div class="pie" style="border-top:1px solid var(--line)">
+        <a class="btn" href="/presupuestos">Volver</a>
+        <button class="btn" type="submit"><i class="bi bi-check2" aria-hidden="true"></i> Guardar datos</button>
+      </div>
+    </section>
+  </form>
+
+  <section>
+    <div class="columnas">
+      <div class="col">
+        <h3>Materiales <small>(DOP$)</small></h3>
+        <div class="sub">Escribí el nombre para traer el precio del inventario.</div>
+        <table class="items">
+          <thead><tr><th>Descripción</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th></th></tr></thead>
+          <tbody id="listaMateriales"></tbody>
+        </table>
+        <div class="total"><span>Total materiales (DOP$)</span><b id="totalMateriales">0.00</b></div>
+      </div>
+      <div class="col">
+        <h3>Paneles / inversores / baterías <small>(US$)</small></h3>
+        <div class="sub">Equipos cotizados en dólares.</div>
+        <table class="items">
+          <thead><tr><th>Descripción</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th></th></tr></thead>
+          <tbody id="listaEquipos"></tbody>
+        </table>
+        <div class="total"><span>Total equipos (US$)</span><b id="totalEquipos">0.00</b></div>
+      </div>
+    </div>
+    <div class="pie" style="border-top:1px solid var(--line)">
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="mini" type="button" data-agregar="material"><i class="bi bi-plus-lg" aria-hidden="true"></i> Material</button>
+        <button class="mini" type="button" data-agregar="equipo"><i class="bi bi-plus-lg" aria-hidden="true"></i> Equipo</button>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span style="font-size:12.5px;color:var(--muted)">Monto proyecto (DOP$): <b id="montoDop" style="color:var(--accent)">0.00</b></span>
+        <button class="btn primario" type="button" id="guardarRenglones"><i class="bi bi-check2" aria-hidden="true"></i> Guardar renglones</button>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% if presupuesto %}
+<datalist id="listaCatalogo">
+  {% for c in catalogo %}<option value="{{ c.nombre }}" data-precio="{{ c.precio }}" data-unidad="{{ c.unidad }}">{{ c.nombre }}</option>{% endfor %}
+</datalist>
+<script>
+(function(){
+  var CATALOGO = {{ catalogo|tojson }};
+  var TASA = {{ presupuesto.tasa }};
+  var ITEMS = {{ presupuesto['items']|tojson }};
+  var HOJA = document.createElement('template');
+
+  function filaVacia(tipo){
+    return '<tr data-tipo="' + tipo + '">' +
+      '<td><input class="desc" list="listaCatalogo" type="text" placeholder="Buscar material…" autocomplete="off"></td>' +
+      '<td><input class="unidad" type="text" value="Unidad" style="width:76px"></td>' +
+      '<td class="num"><input class="precio" type="number" step="0.01" min="0" value="0" style="width:86px"></td>' +
+      '<td class="num"><input class="cant" type="number" step="any" min="0" value="1" style="width:64px"></td>' +
+      '<td class="num"><input class="importe" type="text" readonly value="0.00"></td>' +
+      '<td><button class="quitar" type="button" title="Quitar" aria-label="Quitar"><i class="bi bi-x-lg" aria-hidden="true"></i></button></td>' +
+      '</tr>';
+  }
+
+  function cargar(){
+    document.getElementById('listaMateriales').innerHTML = '';
+    document.getElementById('listaEquipos').innerHTML = '';
+    ITEMS.forEach(function(it){
+      var tr = document.createElement('tr');
+      tr.innerHTML = filaVacia(it.tipo === 'equipo' ? 'equipo' : 'material');
+      tr.querySelector('.desc').value = it.descripcion || '';
+      tr.querySelector('.unidad').value = it.unidad || 'Unidad';
+      tr.querySelector('.precio').value = it.precio || 0;
+      tr.querySelector('.cant').value = it.cantidad || 1;
+      (it.tipo === 'equipo' ? document.getElementById('listaEquipos')
+                            : document.getElementById('listaMateriales')).appendChild(tr);
+    });
+    calcular();
+  }
+
+  function agregar(tipo){
+    var tr = document.createElement('tr');
+    tr.innerHTML = filaVacia(tipo);
+    (tipo === 'equipo' ? document.getElementById('listaEquipos')
+                       : document.getElementById('listaMateriales')).appendChild(tr);
+    tr.querySelector('.desc').focus();
+    calcular();
+  }
+
+  function renglon(tr){
+    return {
+      tipo: tr.getAttribute('data-tipo'),
+      descripcion: tr.querySelector('.desc').value.trim(),
+      unidad: tr.querySelector('.unidad').value.trim() || 'Unidad',
+      precio: parseFloat(tr.querySelector('.precio').value) || 0,
+      cantidad: parseFloat(tr.querySelector('.cant').value) || 0,
+      importe: (parseFloat(tr.querySelector('.precio').value) || 0) * (parseFloat(tr.querySelector('.cant').value) || 0)
+    };
+  }
+
+  function calcular(){
+    var tm = 0, te = 0;
+    document.querySelectorAll('#listaMateriales tr').forEach(function(tr){
+      var r = renglon(tr); tr.querySelector('.importe').value = r.importe.toFixed(2); tm += r.importe;
+    });
+    document.querySelectorAll('#listaEquipos tr').forEach(function(tr){
+      var r = renglon(tr); tr.querySelector('.importe').value = r.importe.toFixed(2); te += r.importe;
+    });
+    document.getElementById('totalMateriales').textContent = tm.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('totalEquipos').textContent = te.toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('montoDop').textContent = (te * TASA).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  }
+
+  function enganchar(tr){
+    tr.querySelector('.quitar').addEventListener('click', function(){ tr.remove(); calcular(); });
+    tr.querySelectorAll('.precio,.cant').forEach(function(i){ i.addEventListener('input', calcular); });
+  }
+
+  document.querySelectorAll('[data-agregar]').forEach(function(b){
+    b.addEventListener('click', function(){ agregar(b.getAttribute('data-agregar')); });
+  });
+
+  document.addEventListener('input', function(e){
+    // al escribir la descripción, si coincide con el catálogo se rellena precio/unidad
+    if (e.target.classList.contains('desc')){
+      var tr = e.target.closest('tr');
+      var v = e.target.value.trim().toLowerCase();
+      var hit = CATALOGO.find(function(c){ return c.nombre.toLowerCase() === v; });
+      if (hit){ tr.querySelector('.precio').value = hit.precio; tr.querySelector('.unidad').value = hit.unidad; }
+    }
+    if (e.target.classList.contains('desc') || e.target.classList.contains('precio') ||
+        e.target.classList.contains('cant')){ calcular(); }
+  });
+  document.addEventListener('click', function(e){
+    if (e.target.closest('.quitar')){ e.target.closest('tr').remove(); calcular(); }
+  });
+
+  document.getElementById('guardarRenglones').addEventListener('click', function(){
+    var items = [];
+    document.querySelectorAll('#listaMateriales tr').forEach(function(tr){ items.push(renglon(tr)); });
+    document.querySelectorAll('#listaEquipos tr').forEach(function(tr){ items.push(renglon(tr)); });
+    var btn = this; btn.disabled = true;
+    fetch('/presupuestos/{{ presupuesto.id }}/items', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({items: items})
+    }).then(function(r){ return r.json(); }).then(function(res){
+      btn.disabled = false;
+      if (res && res.ok){ location.reload(); }
+      else { alert('No se pudo guardar: ' + (res && res.error || 'error')); }
+    }).catch(function(){ btn.disabled = false; alert('No se pudo guardar'); });
+  });
+
+  cargar();
+})();
+</script>
+{% endif %}
+{% endblock %}

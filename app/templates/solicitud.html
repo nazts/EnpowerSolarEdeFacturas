@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block titulo %}Solicitud de cotización · Enpower Solar{% endblock %}
+
+{% block estilos %}
+<style>
+  section{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  .cabecera{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding:16px 18px;
+    border-bottom:1px solid var(--line);background:var(--card2)}
+  .campo{display:flex;flex-direction:column;gap:5px;min-width:0}
+  .campo label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+  input,select{width:100%;min-width:0;padding:8px 10px;border-radius:9px;border:1px solid var(--input-bd,#8A7B5E);
+    background:var(--input-bg,#FFFDF9);color:var(--txt);font:inherit;font-size:13px;box-sizing:border-box}
+  input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--ok-bg)}
+  .btn{font:inherit;cursor:pointer;border:1px solid var(--line);border-radius:9px;padding:9px 14px;
+    background:var(--card2);color:var(--txt);text-decoration:none;font-size:13px;display:inline-flex;
+    align-items:center;gap:7px}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primario{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
+  .contenido{padding:16px 18px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:10px}
+  th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line)}
+  th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .pie{display:flex;gap:10px;justify-content:space-between;padding:14px 18px;border-top:1px solid var(--line)}
+  .titulo{margin:0;font-size:15px}
+  small{color:var(--muted)}
+  @media(max-width:640px){.cabecera{grid-template-columns:1fr 1fr}}
+</style>
+{% endblock %}
+
+{% block contenido %}
+<div class="pagina">
+  <section>
+    <form method="post" action="/presupuestos/{{ presupuesto.id }}/solicitud" data-cargando="Generando PDF…">
+      <div class="cabecera">
+        <div class="campo">
+          <label for="numero">N.º Solicitud</label>
+          <input id="numero" name="numero" type="text" value="{{ numero }}">
+        </div>
+        <div class="campo">
+          <label for="fecha">Fecha</label>
+          <input id="fecha" name="fecha" type="date" value="{{ presupuesto.fecha or '' }}">
+        </div>
+        <div class="campo">
+          <label for="moneda">Moneda</label>
+          <select id="moneda" name="moneda">
+            <option value="RD$">RD$</option>
+            <option value="US$">US$</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="contenido">
+        <h1 class="titulo">Datos de la empresa</h1>
+        <div class="cabecera" style="padding:12px 0;border:0;background:transparent">
+          <div class="campo">
+            <label for="empresa">Empresa</label>
+            <input id="empresa" name="empresa" type="text" value="ENPOWER SOLAR SRL">
+          </div>
+          <div class="campo">
+            <label for="rnc">RNC</label>
+            <input id="rnc" name="rnc" type="text" placeholder="133-77201-9">
+          </div>
+          <div class="campo">
+            <label for="solicitado_por">Solicitado por</label>
+            <input id="solicitado_por" name="solicitado_por" type="text" placeholder="Nombre">
+          </div>
+          <div class="campo">
+            <label for="correo">Correo</label>
+            <input id="correo" name="correo" type="email" placeholder="almacen@enpowersolarrd.com">
+          </div>
+          <div class="campo" style="grid-column:1/-1">
+            <label for="direccion">Dirección de entrega</label>
+            <input id="direccion" name="direccion" type="text" placeholder="Av. Gregorio Luperón, Carretera de Gurabo #39, Santiago">
+          </div>
+        </div>
+
+        <h1 class="titulo" style="margin-top:8px">Materiales y equipos solicitados <small>({{ presupuesto['items']|length }} ítems, sin precios)</small></h1>
+        {% if presupuesto['items'] %}
+        <table>
+          <thead><tr><th>Ítem</th><th>Descripción</th><th>Unidad</th><th class="num">Cant.</th></tr></thead>
+          <tbody>
+          {% for it in presupuesto['items'] %}
+            <tr><td>{{ loop.index }}</td><td>{{ it.descripcion }}</td>
+              <td>{{ it.unidad or 'Unidad' }}</td><td class="num">{{ it.cantidad }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <p style="color:var(--muted)">El presupuesto no tiene renglones todavía.</p>
+        {% endif %}
+      </div>
+
+      <div class="pie">
+        <a class="btn" href="/presupuestos/{{ presupuesto.id }}">Volver al presupuesto</a>
+        <button class="btn primario" type="submit"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Generar solicitud</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}
