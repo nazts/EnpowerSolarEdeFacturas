@@ -207,7 +207,8 @@ CREATE TABLE IF NOT EXISTS material_precios (
     precio      REAL NOT NULL DEFAULT 0,
     factor      REAL NOT NULL DEFAULT 1.18,
     creado_por  TEXT NOT NULL DEFAULT '',
-    creado_en   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    creado_en   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    suplidor_id INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_material_precios_mid ON material_precios(material_id);
@@ -237,8 +238,7 @@ CREATE TABLE IF NOT EXISTS solicitud_items (
     precio       REAL NOT NULL DEFAULT 0,
     cantidad     REAL NOT NULL DEFAULT 1,
     importe      REAL NOT NULL DEFAULT 0,
-    orden        INTEGER NOT NULL DEFAULT 0,
-    suplidor_id  INTEGER
+    orden        INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_solicitud_items_sid ON solicitud_items(solicitud_id);
@@ -344,7 +344,7 @@ def migrar(conn: sqlite3.Connection) -> None:
             "eps_w": "REAL", "external_w": "REAL", "bat_voltage": "REAL",
             "bat_current": "REAL", "charge_current": "REAL", "discharge_current": "REAL",
         })
-        _asegurar_columnas(conn, "solicitud_items", {"suplidor_id": "BIGINT"})
+        _asegurar_columnas(conn, "material_precios", {"suplidor_id": "BIGINT"})
         conn.commit()
         return
     columnas_eventos = {r[1] for r in conn.execute("PRAGMA table_info(eventos)")}
@@ -373,9 +373,9 @@ def migrar(conn: sqlite3.Connection) -> None:
     columnas_proy = {r[1] for r in conn.execute("PRAGMA table_info(proyectos)")}
     if "tipo" not in columnas_proy:
         conn.execute("ALTER TABLE proyectos ADD COLUMN tipo TEXT NOT NULL DEFAULT ''")
-    columnas_items = {r[1] for r in conn.execute("PRAGMA table_info(solicitud_items)")}
-    if "suplidor_id" not in columnas_items:
-        conn.execute("ALTER TABLE solicitud_items ADD COLUMN suplidor_id INTEGER")
+    columnas_precios = {r[1] for r in conn.execute("PRAGMA table_info(material_precios)")}
+    if "suplidor_id" not in columnas_precios:
+        conn.execute("ALTER TABLE material_precios ADD COLUMN suplidor_id INTEGER")
     conn.commit()
 
 
@@ -1355,10 +1355,14 @@ def lista_materiales(conn, solo_activos: bool = False) -> list[dict]:
     if solo_activos:
         sql += " WHERE activo = 1"
     filas = conn.execute(sql + " ORDER BY LOWER(nombre)").fetchall()
+    suplidores = {s["id"]: s["nombre"] for s in conn.execute(
+        "SELECT id, nombre FROM suplidores").fetchall()}
     precios = conn.execute("SELECT * FROM material_precios ORDER BY id").fetchall()
     por_material: dict[int, list[dict]] = {}
     for p in precios:
-        por_material.setdefault(p["material_id"], []).append(dict(p))
+        d = dict(p)
+        d["suplidor"] = suplidores.get(p["suplidor_id"], "")
+        por_material.setdefault(p["material_id"], []).append(d)
     out = []
     for f in filas:
         d = dict(f)
@@ -1375,7 +1379,9 @@ def lista_materiales(conn, solo_activos: bool = False) -> list[dict]:
 
 def historial_precios(conn, material_id: int) -> list[dict]:
     return [dict(f) for f in conn.execute(
-        "SELECT * FROM material_precios WHERE material_id=? ORDER BY id DESC",
+        "SELECT mp.*, s.nombre AS suplidor FROM material_precios mp "
+        "LEFT JOIN suplidores s ON s.id = mp.suplidor_id "
+        "WHERE mp.material_id=? ORDER BY mp.id DESC",
         (material_id,)).fetchall()]
 
 
@@ -1395,13 +1401,14 @@ def guardar_material(conn, datos: dict) -> int:
                            (nombre, unidad, activo, ahora())).lastrowid
     if datos.get("precio") not in (None, ""):
         agregar_precio(conn, int(mid), datos.get("precio"), datos.get("factor"),
-                       datos.get("creado_por"))
+                       datos.get("creado_por"), datos.get("suplidor_id"))
     else:
         conn.commit()
     return int(mid)
 
 
-def agregar_precio(conn, material_id: int, precio, factor=1.18, creado_por: str = "") -> int:
+def agregar_precio(conn, material_id: int, precio, factor=1.18, creado_por: str = "",
+                   suplidor_id=None) -> int:
     try:
         p = round(float(precio), 4)
     except (TypeError, ValueError):
@@ -1410,10 +1417,15 @@ def agregar_precio(conn, material_id: int, precio, factor=1.18, creado_por: str 
         f = float(factor) or 1.18
     except (TypeError, ValueError):
         f = 1.18
+    try:
+        sid = int(suplidor_id) if suplidor_id not in (None, "", "0") else None
+    except (TypeError, ValueError):
+        sid = None
     quien = (creado_por or usuario_en_curso.get() or "").strip()
     pid = conn.execute(
-        "INSERT INTO material_precios (material_id, precio, factor, creado_por, creado_en) "
-        "VALUES (?, ?, ?, ?, ?)", (material_id, p, f, quien, ahora())).lastrowid
+        "INSERT INTO material_precios (material_id, precio, factor, creado_por, "
+        "creado_en, suplidor_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (material_id, p, f, quien, ahora(), sid)).lastrowid
     conn.commit()
     return int(pid)
 
@@ -1494,17 +1506,12 @@ def guardar_items_solicitud(conn, sid: int, items: list[dict]) -> None:
             cantidad = float(it.get("cantidad") or 0)
         except (TypeError, ValueError):
             cantidad = 0.0
-        try:
-            suplidor_id = int(it["suplidor_id"]) if it.get("suplidor_id") not in (None, "", "0") else None
-        except (TypeError, ValueError):
-            suplidor_id = None
         conn.execute(
             "INSERT INTO solicitud_items (solicitud_id, material_id, descripcion, "
-            "unidad, precio, cantidad, importe, orden, suplidor_id) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "unidad, precio, cantidad, importe, orden) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (sid, it.get("material_id"), descripcion,
              (it.get("unidad") or "Unidad").strip() or "Unidad",
-             precio, cantidad, round(precio * cantidad, 4), orden, suplidor_id))
+             precio, cantidad, round(precio * cantidad, 4), orden))
     conn.commit()
 
 
@@ -1555,29 +1562,53 @@ def guardar_suplidor(conn, nombre: str, nota: str = "", sid: int | None = None) 
 
 
 def eliminar_suplidor(conn, sid: int) -> None:
-    conn.execute("UPDATE solicitud_items SET suplidor_id = NULL WHERE suplidor_id = ?",
+    conn.execute("UPDATE material_precios SET suplidor_id = NULL WHERE suplidor_id = ?",
                  (sid,))
     conn.execute("DELETE FROM suplidores WHERE id = ?", (sid,))
     conn.commit()
 
 
 def comparacion_precios(conn, suplidor_id: int | None = None) -> list[dict]:
-    """Ítems de solicitudes con suplidor asignado, para comparar precios.
+    """Precio más reciente por (material, suplidor) + solicitudes que lo usaron.
 
-    Trae cada renglón con su solicitud y suplidor (mixto o de un solo suplidor).
+    El suplidor vive en el histórico de precios (material_precios), no en la
+    solicitud: compara el precio que dio cada suplidor por material y muestra
+    en qué solicitudes se usó ese material.
     """
     sql = (
-        "SELECT i.id, i.material_id, i.descripcion, i.unidad, i.precio, i.cantidad, "
-        "       i.suplidor_id, s.nombre AS suplidor, s.nota, "
-        "       sol.numero AS solicitud_numero, sol.id AS solicitud_id "
-        "FROM solicitud_items i "
-        "JOIN solicitudes sol ON sol.id = i.solicitud_id "
-        "LEFT JOIN suplidores s ON s.id = i.suplidor_id "
-        "WHERE i.suplidor_id IS NOT NULL "
+        "SELECT mp.material_id, m.nombre AS material, m.unidad, mp.suplidor_id, "
+        "       s.nombre AS suplidor, s.nota, mp.precio, mp.creado_en "
+        "FROM material_precios mp "
+        "JOIN materiales m ON m.id = mp.material_id "
+        "LEFT JOIN suplidores s ON s.id = mp.suplidor_id "
     )
     args: list = []
     if suplidor_id:
-        sql += "AND i.suplidor_id = ? "
+        sql += "WHERE mp.suplidor_id = ? "
         args.append(int(suplidor_id))
-    sql += "ORDER BY s.nombre, i.descripcion, sol.numero"
-    return [dict(f) for f in conn.execute(sql, args).fetchall()]
+    else:
+        sql += "WHERE mp.suplidor_id IS NOT NULL "
+    sql += "ORDER BY m.nombre, s.nombre, mp.id DESC"
+    filas = [dict(f) for f in conn.execute(sql, args).fetchall()]
+    # conservar solo el precio más reciente por (material, suplidor)
+    vistos: set = set()
+    ultimos: list[dict] = []
+    for f in filas:
+        clave = (f["material_id"], f["suplidor_id"])
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        ultimos.append(f)
+    # solicitudes que usaron cada material
+    usos = conn.execute(
+        "SELECT si.material_id, sol.numero FROM solicitud_items si "
+        "JOIN solicitudes sol ON sol.id = si.solicitud_id "
+        "WHERE si.material_id IS NOT NULL ORDER BY sol.id DESC").fetchall()
+    por_material: dict[int, list[str]] = {}
+    for u in usos:
+        lista = por_material.setdefault(u["material_id"], [])
+        if u["numero"] not in lista:
+            lista.append(u["numero"])
+    for f in ultimos:
+        f["solicitudes"] = por_material.get(f["material_id"], [])
+    return ultimos

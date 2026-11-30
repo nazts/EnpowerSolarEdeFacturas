@@ -13,19 +13,18 @@
   .btn:hover{border-color:var(--accent)}
   select{width:auto;min-width:180px;padding:8px 10px;border-radius:9px;border:1px solid var(--input-bd,#8A7B5E);
     background:var(--input-bg,#FFFDF9);color:var(--txt);font:inherit;font-size:13px;box-sizing:border-box}
-  .suplidor-cab{display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+  .mat-cab{display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
     padding:12px 18px;border-bottom:1px solid var(--line);background:var(--card2)}
-  .suplidor-cab b{font-size:14.5px}
-  .nota{color:var(--muted);font-size:12.5px;font-style:italic}
-  .tabla-wrap{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;font-size:13px;min-width:620px}
+  .mat-cab b{font-size:14.5px}
+  .usadas{color:var(--muted);font-size:12px}
+  .usadas a{color:var(--accent);text-decoration:none;margin-left:2px}
+  .usadas a:hover{text-decoration:underline}
+  table{width:100%;border-collapse:collapse;font-size:13px}
   th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
   th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px}
-  tbody tr:hover{background:var(--hover)}
   td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .mini{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:8px;
-    padding:5px 9px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;gap:5px}
-  .mini:hover{border-color:var(--accent)}
+  .mas-bajo{color:var(--ok);font-weight:600}
+  .nota{color:var(--muted);font-size:12px;font-style:italic}
   .vacio{padding:30px;text-align:center;color:var(--muted)}
   .resumen{padding:12px 18px;font-size:12.5px;color:var(--muted)}
 </style>
@@ -37,9 +36,10 @@
     <div class="barra">
       <div class="crece">
         <b style="font-size:14px">Comparar precios por suplidor</b>
-        <small>Jala los materiales de las solicitudes (mixtas o de un solo suplidor) y los agrupa por suplidor.</small>
+        <small>El precio de cada suplidor se pone en Precios; aquí se comparan por material y se ven las solicitudes que lo usaron.</small>
       </div>
       <a class="btn" href="/solicitudes/suplidores"><i class="bi bi-people" aria-hidden="true"></i> Suplidores</a>
+      <a class="btn" href="/solicitudes/precios"><i class="bi bi-tags" aria-hidden="true"></i> Precios</a>
       <a class="btn" href="/solicitudes"><i class="bi bi-arrow-left" aria-hidden="true"></i> Solicitudes</a>
       <form method="get" action="/solicitudes/comparar" style="display:flex;gap:8px;align-items:center">
         <select name="suplidor_id" onchange="this.form.submit()">
@@ -50,39 +50,36 @@
         </select>
       </form>
     </div>
-    <div class="resumen">
-      {% if suplidor_id %}{{ grupos|length }} suplidor(es) con materiales.
-      {% else %}Mostrando {{ grupos|length }} suplidor(es) con materiales.{% endif %}
-    </div>
+    <div class="resumen">{% if suplidor_id %}Filtrando por un suplidor.{% else %}Todos los suplidores.{% endif %} {{ grupos|length }} material(es) con precio.</div>
   </section>
 
   {% if not grupos %}
-  <section><div class="vacio"><b>Nada que comparar todavía.</b><br>Asigná un suplidor a los renglones de una solicitud y vuelve aquí.</div></section>
+  <section><div class="vacio"><b>Nada que comparar todavía.</b><br>Poné un suplidor al precio de cada material en <b>Precios</b> y vuelve aquí.</div></section>
   {% endif %}
 
   {% for g in grupos %}
   <section>
-    <div class="suplidor-cab">
-      <b>{{ g.suplidor.nombre }}</b>
-      {% if g.suplidor.nota %}<span class="nota">Nota: {{ g.suplidor.nota }}</span>{% endif %}
+    <div class="mat-cab">
+      <b>{{ g.material }}</b>
+      <span class="usadas">
+        {% if g.solicitudes %}Usado en: {% for n in g.solicitudes %}<a href="/solicitudes">{{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+        {% else %}Sin solicitudes que lo usen.{% endif %}
+      </span>
     </div>
-    <div class="tabla-wrap">
-      <table>
-        <thead><tr><th>Material / equipo</th><th>Unidad</th><th class="num">Precio</th><th class="num">Cant.</th><th class="num">Importe</th><th>Solicitud</th></tr></thead>
-        <tbody>
-        {% for it in g.renglones %}
-          <tr>
-            <td>{{ it.descripcion }}</td>
-            <td>{{ it.unidad }}</td>
-            <td class="num">RD$ {{ '%.2f'|format(it.precio) }}</td>
-            <td class="num">{{ it.cantidad }}</td>
-            <td class="num">RD$ {{ '%.2f'|format(it.precio * it.cantidad) }}</td>
-            <td><a class="mini" href="/solicitudes/{{ it.solicitud_id }}">{{ it.solicitud_numero }}</a></td>
-          </tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <table>
+      <thead><tr><th>Suplidor</th><th class="num">Precio ({{ g.unidad }})</th><th>Nota del suplidor</th><th>Última vez</th></tr></thead>
+      <tbody>
+      {% set minimo = g.precios|map(attribute='precio')|min %}
+      {% for p in g.precios %}
+        <tr>
+          <td><b>{{ p.suplidor }}</b></td>
+          <td class="num{% if p.precio == minimo and g.precios|length > 1 %} mas-bajo{% endif %}">RD$ {{ '%.2f'|format(p.precio) }}</td>
+          <td class="nota">{{ p.nota or '—' }}</td>
+          <td class="num">{{ p.creado_en or '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </section>
   {% endfor %}
 </div>

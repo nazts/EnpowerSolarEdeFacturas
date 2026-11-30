@@ -181,7 +181,8 @@ CREATE TABLE IF NOT EXISTS material_precios (
     precio      DOUBLE PRECISION NOT NULL DEFAULT 0,
     factor      DOUBLE PRECISION NOT NULL DEFAULT 1.18,
     creado_por  TEXT NOT NULL DEFAULT '',
-    creado_en   TEXT NOT NULL DEFAULT ''
+    creado_en   TEXT NOT NULL DEFAULT '',
+    suplidor_id BIGINT
 );
 CREATE INDEX IF NOT EXISTS idx_material_precios_mid ON material_precios(material_id);
 
@@ -210,8 +211,7 @@ CREATE TABLE IF NOT EXISTS solicitud_items (
     precio       DOUBLE PRECISION NOT NULL DEFAULT 0,
     cantidad     DOUBLE PRECISION NOT NULL DEFAULT 1,
     importe      DOUBLE PRECISION NOT NULL DEFAULT 0,
-    orden        INTEGER NOT NULL DEFAULT 0,
-    suplidor_id  BIGINT
+    orden        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_solicitud_items_sid ON solicitud_items(solicitud_id);
 

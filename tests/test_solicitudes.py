@@ -239,34 +239,32 @@ def test_suplidor_se_crea_y_se_actualiza_por_nombre(db_path):
     assert sup[0]["nota"] == "tarda en entregar"
 
 
-def test_items_guardan_el_suplidor_y_la_comparacion_los_jala(db_path):
+def test_el_precio_guarda_su_suplidor_y_la_comparacion_lo_muestra(db_path):
     with db.sesion() as conn:
         sup_a = db.guardar_suplidor(conn, "SUNIX")
         sup_b = db.guardar_suplidor(conn, "WECO")
+        mid = db.guardar_material(conn, {"nombre": "PANEL 590W", "precio": 50,
+                                         "suplidor_id": sup_a})
+        db.agregar_precio(conn, mid, 45, suplidor_id=sup_b)   # otro suplidor, más barato
         sid = db.crear_solicitud(conn, {"nombre": "PRUEBA COMPARAR"})
         db.guardar_items_solicitud(conn, sid, [
-            {"descripcion": "PANEL 590W", "precio": 50, "cantidad": 10,
-             "material_id": None, "suplidor_id": sup_a},
-            {"descripcion": "INVERSOR", "precio": 30, "cantidad": 2,
-             "material_id": None, "suplidor_id": sup_b},
-        ])
+            {"descripcion": "PANEL 590W", "precio": 45, "cantidad": 10,
+             "material_id": mid}])
 
         filas = db.comparacion_precios(conn)
         solo_sunix = db.comparacion_precios(conn, suplidor_id=sup_a)
-
         s = db.obtener_solicitud(conn, sid)
 
-    assert {f["suplidor"] for f in filas} == {"SUNIX", "WECO"}
+    assert {(f["suplidor"], f["precio"]) for f in filas} == {("SUNIX", 50.0), ("WECO", 45.0)}
     assert all(f["suplidor"] == "SUNIX" for f in solo_sunix)
-    assert s["items"][0]["suplidor_id"] == sup_a
+    # el material aparece usado en la solicitud creada
+    assert any(s["numero"] in f["solicitudes"] for f in filas)
 
 
-def test_eliminar_suplidor_deja_los_renglones_sin_suplidor(db_path):
+def test_eliminar_suplidor_deja_los_precios_sin_suplidor(db_path):
     with db.sesion() as conn:
         sup = db.guardar_suplidor(conn, "TEMPORAL")
-        sid = db.crear_solicitud(conn, {"nombre": "X"})
-        db.guardar_items_solicitud(conn, sid, [
-            {"descripcion": "CABLE", "precio": 5, "cantidad": 1, "suplidor_id": sup}])
+        mid = db.guardar_material(conn, {"nombre": "CABLE", "precio": 5, "suplidor_id": sup})
         db.eliminar_suplidor(conn, sup)
-        s = db.obtener_solicitud(conn, sid)
-    assert s["items"][0]["suplidor_id"] is None
+        hist = db.historial_precios(conn, mid)
+    assert hist[0]["suplidor_id"] is None and hist[0]["suplidor"] is None

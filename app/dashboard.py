@@ -2375,10 +2375,8 @@ def solicitud_editar(request: Request, sid: int):
         if not s:
             raise HTTPException(404, "Solicitud no encontrada")
         materiales = db.lista_materiales(conn, solo_activos=True)
-        suplidores = db.lista_suplidores(conn)
     return templates.TemplateResponse(request, "solicitud_editar.html", {
         "activo": "solicitudes", "solicitud": s, "materiales": materiales,
-        "suplidores": suplidores,
         "mensaje": request.query_params.get("mensaje", ""),
     })
 
@@ -2483,18 +2481,21 @@ def suplidores_eliminar(request: Request, sup_id: int):
 
 @app.get("/solicitudes/comparar")
 def comparar_lista(request: Request, suplidor_id: int = 0):
-    """Compara precios por suplidor, jalando los ítems de las solicitudes."""
+    """Compara precios por material: qué dio cada suplidor y en qué solicitudes se usó."""
     requiere_modulo(request, "solicitudes")
     with db.sesion() as conn:
         suplidores = db.lista_suplidores(conn)
         filas = db.comparacion_precios(conn, suplidor_id or None)
+    # agrupar por material
     grupos = []
-    for sup in suplidores:
-        if suplidor_id and sup["id"] != suplidor_id:
-            continue
-        renglones = [f for f in filas if f["suplidor_id"] == sup["id"]]
-        if renglones:
-            grupos.append({"suplidor": sup, "renglones": renglones})
+    posicion = {}
+    for f in filas:
+        mid = f["material_id"]
+        if mid not in posicion:
+            posicion[mid] = len(grupos)
+            grupos.append({"material": f["material"], "unidad": f["unidad"],
+                           "precios": [], "solicitudes": f["solicitudes"]})
+        grupos[posicion[mid]]["precios"].append(f)
     return templates.TemplateResponse(request, "comparar.html", {
         "activo": "comparar", "suplidores": suplidores, "grupos": grupos,
         "suplidor_id": suplidor_id or 0,
@@ -2507,8 +2508,9 @@ def precios_lista(request: Request):
     requiere_modulo(request, "solicitudes")
     with db.sesion() as conn:
         materiales = db.lista_materiales(conn)
+        suplidores = db.lista_suplidores(conn)
     return templates.TemplateResponse(request, "precios.html", {
-        "activo": "precios", "materiales": materiales,
+        "activo": "precios", "materiales": materiales, "suplidores": suplidores,
         "mensaje": request.query_params.get("mensaje", ""),
     })
 
@@ -2528,7 +2530,8 @@ def api_materiales(request: Request, q: str = ""):
 
 @app.post("/solicitudes/precios")
 def precios_guardar(request: Request, nombre: str = Form(""), precio: str = Form(""),
-                    unidad: str = Form("Unidad"), factor: str = Form("1.18")):
+                    unidad: str = Form("Unidad"), factor: str = Form("1.18"),
+                    suplidor_id: int = Form(0)):
     requiere_modulo(request, "solicitudes")
     requiere_operador(request)
     if not nombre.strip():
@@ -2537,19 +2540,20 @@ def precios_guardar(request: Request, nombre: str = Form(""), precio: str = Form
         if any(m["nombre"] == nombre.strip() for m in db.lista_materiales(conn)):
             return RedirectResponse("/solicitudes/precios?mensaje=duplicado", status_code=303)
         db.guardar_material(conn, {"nombre": nombre, "precio": precio,
-                                   "unidad": unidad, "factor": factor})
+                                   "unidad": unidad, "factor": factor,
+                                   "suplidor_id": suplidor_id or None})
         db.log_evento(conn, "info", f"Material agregado: {nombre.strip()}")
     return RedirectResponse("/solicitudes/precios?mensaje=guardado", status_code=303)
 
 
 @app.post("/solicitudes/precios/{mid:int}/precio")
 def precio_nuevo(request: Request, mid: int, precio: str = Form(""),
-                 factor: str = Form("1.18")):
+                 factor: str = Form("1.18"), suplidor_id: int = Form(0)):
     """Agrega una entrada nueva al histórico (no pisa la anterior)."""
     requiere_modulo(request, "solicitudes")
     requiere_operador(request)
     with db.sesion() as conn:
-        db.agregar_precio(conn, mid, precio, factor)
+        db.agregar_precio(conn, mid, precio, factor, suplidor_id=suplidor_id or None)
         db.log_evento(conn, "info", f"Precio actualizado (material {mid})", f"RD$ {precio}")
     return RedirectResponse("/solicitudes/precios?mensaje=guardado", status_code=303)
 
