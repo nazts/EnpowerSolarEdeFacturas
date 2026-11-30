@@ -1370,8 +1370,9 @@ def guardar_material(conn, datos: dict) -> int:
         conn.execute("UPDATE materiales SET nombre=?, unidad=?, activo=? WHERE id=?",
                      (nombre, unidad, activo, int(mid)))
     else:
-        mid = conn.execute("INSERT INTO materiales (nombre, unidad, activo) VALUES (?, ?, ?)",
-                           (nombre, unidad, activo)).lastrowid
+        mid = conn.execute("INSERT INTO materiales (nombre, unidad, activo, creado_en) "
+                           "VALUES (?, ?, ?, ?)",
+                           (nombre, unidad, activo, ahora())).lastrowid
     if datos.get("precio") not in (None, ""):
         agregar_precio(conn, int(mid), datos.get("precio"), datos.get("factor"),
                        datos.get("creado_por"))
@@ -1391,8 +1392,8 @@ def agregar_precio(conn, material_id: int, precio, factor=1.18, creado_por: str 
         f = 1.18
     quien = (creado_por or usuario_en_curso.get() or "").strip()
     pid = conn.execute(
-        "INSERT INTO material_precios (material_id, precio, factor, creado_por) "
-        "VALUES (?, ?, ?, ?)", (material_id, p, f, quien)).lastrowid
+        "INSERT INTO material_precios (material_id, precio, factor, creado_por, creado_en) "
+        "VALUES (?, ?, ?, ?, ?)", (material_id, p, f, quien, ahora())).lastrowid
     conn.commit()
     return int(pid)
 
@@ -1425,13 +1426,13 @@ def crear_solicitud(conn, datos: dict) -> int:
     creado_por = (datos.get("creado_por") or usuario_en_curso.get() or "").strip()
     sid = conn.execute(
         "INSERT INTO solicitudes (nombre, numero, fecha, moneda, empresa, rnc, "
-        "solicitado_por, correo, direccion, estado, creado_por) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?)",
+        "solicitado_por, correo, direccion, estado, creado_por, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'borrador', ?, ?)",
         (nombre, numero, (datos.get("fecha") or hoy()).strip(),
          (datos.get("moneda") or "RD$").strip(), (datos.get("empresa") or "").strip(),
          (datos.get("rnc") or "").strip(), (datos.get("solicitado_por") or "").strip(),
          (datos.get("correo") or "").strip(), (datos.get("direccion") or "").strip(),
-         creado_por)).lastrowid
+         creado_por, ahora())).lastrowid
     conn.commit()
     return int(sid)
 

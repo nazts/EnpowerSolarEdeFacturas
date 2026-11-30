@@ -2321,7 +2321,7 @@ def solicitud_crear(request: Request, nombre: str = Form(""), fecha: str = Form(
     return RedirectResponse(f"/solicitudes/{sid}", status_code=303)
 
 
-@app.get("/solicitudes/{sid}")
+@app.get("/solicitudes/{sid:int}")
 def solicitud_editar(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
     with db.sesion() as conn:
@@ -2335,7 +2335,7 @@ def solicitud_editar(request: Request, sid: int):
     })
 
 
-@app.post("/solicitudes/{sid}")
+@app.post("/solicitudes/{sid:int}")
 def solicitud_actualizar(request: Request, sid: int, nombre: str = Form(""),
                          fecha: str = Form(""), moneda: str = Form("RD$"),
                          empresa: str = Form(""), rnc: str = Form(""),
@@ -2352,7 +2352,7 @@ def solicitud_actualizar(request: Request, sid: int, nombre: str = Form(""),
     return RedirectResponse(f"/solicitudes/{sid}?mensaje=guardado", status_code=303)
 
 
-@app.post("/solicitudes/{sid}/items")
+@app.post("/solicitudes/{sid:int}/items")
 async def solicitud_items_guardar(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
     requiere_operador(request)
@@ -2370,7 +2370,7 @@ async def solicitud_items_guardar(request: Request, sid: int):
     return JSONResponse({"ok": True})
 
 
-@app.post("/solicitudes/{sid}/eliminar")
+@app.post("/solicitudes/{sid:int}/eliminar")
 def solicitud_eliminar(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
     requiere_admin(request)
@@ -2380,7 +2380,7 @@ def solicitud_eliminar(request: Request, sid: int):
     return RedirectResponse("/solicitudes?mensaje=eliminado", status_code=303)
 
 
-@app.get("/solicitudes/{sid}.pdf")
+@app.get("/solicitudes/{sid:int}.pdf")
 def solicitud_pdf(request: Request, sid: int):
     requiere_modulo(request, "solicitudes")
     from . import solicitud_pdf as spdf
@@ -2404,7 +2404,7 @@ def precios_lista(request: Request):
     with db.sesion() as conn:
         materiales = db.lista_materiales(conn)
     return templates.TemplateResponse(request, "precios.html", {
-        "activo": "solicitudes", "materiales": materiales,
+        "activo": "precios", "materiales": materiales,
         "mensaje": request.query_params.get("mensaje", ""),
     })
 
@@ -2427,14 +2427,18 @@ def precios_guardar(request: Request, nombre: str = Form(""), precio: str = Form
                     unidad: str = Form("Unidad"), factor: str = Form("1.18")):
     requiere_modulo(request, "solicitudes")
     requiere_operador(request)
+    if not nombre.strip():
+        return RedirectResponse("/solicitudes/precios?mensaje=nombre", status_code=303)
     with db.sesion() as conn:
+        if any(m["nombre"] == nombre.strip() for m in db.lista_materiales(conn)):
+            return RedirectResponse("/solicitudes/precios?mensaje=duplicado", status_code=303)
         db.guardar_material(conn, {"nombre": nombre, "precio": precio,
                                    "unidad": unidad, "factor": factor})
         db.log_evento(conn, "info", f"Material agregado: {nombre.strip()}")
     return RedirectResponse("/solicitudes/precios?mensaje=guardado", status_code=303)
 
 
-@app.post("/solicitudes/precios/{mid}/precio")
+@app.post("/solicitudes/precios/{mid:int}/precio")
 def precio_nuevo(request: Request, mid: int, precio: str = Form(""),
                  factor: str = Form("1.18")):
     """Agrega una entrada nueva al histórico (no pisa la anterior)."""
@@ -2446,7 +2450,7 @@ def precio_nuevo(request: Request, mid: int, precio: str = Form(""),
     return RedirectResponse("/solicitudes/precios?mensaje=guardado", status_code=303)
 
 
-@app.post("/solicitudes/precios/{mid}/promediar")
+@app.post("/solicitudes/precios/{mid:int}/promediar")
 def precio_promediar(request: Request, mid: int):
     """Fija como precio vigente el promedio del histórico (como una entrada más)."""
     requiere_modulo(request, "solicitudes")
@@ -2454,13 +2458,15 @@ def precio_promediar(request: Request, mid: int):
     with db.sesion() as conn:
         fila = conn.execute("SELECT AVG(precio) AS p FROM material_precios WHERE material_id=?",
                             (mid,)).fetchone()
-        prom = float(fila["p"] or 0) if fila else 0.0
+        if not fila or fila["p"] is None:
+            return RedirectResponse("/solicitudes/precios?mensaje=sin-precios", status_code=303)
+        prom = float(fila["p"])
         db.agregar_precio(conn, mid, prom)
         db.log_evento(conn, "info", f"Precio promediado (material {mid})", f"RD$ {prom:.2f}")
     return RedirectResponse("/solicitudes/precios?mensaje=promedio", status_code=303)
 
 
-@app.post("/solicitudes/precios/{mid}/eliminar")
+@app.post("/solicitudes/precios/{mid:int}/eliminar")
 def precio_eliminar(request: Request, mid: int):
     requiere_modulo(request, "solicitudes")
     requiere_admin(request)

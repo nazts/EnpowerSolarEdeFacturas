@@ -57,21 +57,24 @@ def importar(conn, ruta: Path) -> dict:
     res = {"precios": 0, "solicitudes": 0, "items": 0, "errores": []}
 
     # 1. inventario de precios (PRECIOS: A nombre, F precio, E factor)
+    mapa = _materiales_existentes(conn)
     if "PRECIOS" in wbv.sheetnames:
         hoja = wbv["PRECIOS"]
         for fila in range(2, hoja.max_row + 1):
             nombre = hoja.cell(fila, 1).value
             if not nombre or not str(nombre).strip():
                 continue
+            clave = str(nombre).strip()
+            if clave in mapa:
+                continue          # ya existe: no se duplica ni se pisa el histórico
             precio = _num(hoja.cell(fila, 6).value)
             factor = _num(hoja.cell(fila, 5).value) or 1.18
-            db.guardar_material(conn, {"nombre": str(nombre).strip(), "precio": precio,
-                                       "factor": factor, "unidad": "Unidad"})
+            mid = db.guardar_material(conn, {"nombre": clave, "precio": precio,
+                                             "factor": factor, "unidad": "Unidad"})
+            mapa[clave] = mid
             res["precios"] += 1
     else:
         res["errores"].append("no hay hoja PRECIOS")
-
-    mapa = _materiales_existentes(conn)
 
     # 2. solicitudes desde las hojas de cliente
     solicitudes_ya = {s["nombre"] for s in db.lista_solicitudes(conn)}

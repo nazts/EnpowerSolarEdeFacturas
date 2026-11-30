@@ -22,6 +22,7 @@ from .cotizacion_pdf import MARGEN, TENUE, VERDE, _fecha, _registrar_fuentes
 # tono translúcido de las filas pares: deja ver la marca de agua debajo
 FILA_PAR = colors.Color(0.92, 0.90, 0.85, alpha=0.45)
 GRIS_LINEA = colors.HexColor("#CCCCCC")
+Y_PIE = 105                 # por debajo empieza el pie de la plantilla
 
 
 def _encabezado(c: canvas.Canvas, s: dict, width: float, height: float) -> None:
@@ -61,11 +62,13 @@ def _encabezado(c: canvas.Canvas, s: dict, width: float, height: float) -> None:
 
 
 def _tabla(items: list[dict], width: float) -> Table:
+    from xml.sax.saxutils import escape
+
     estilo_desc = ParagraphStyle("sd", fontName="Archivo", fontSize=8, leading=10.5)
     filas = [["Ítem", "ID", "Descripción del material o equipo", "Unidad", "Cant."]]
     for n, it in enumerate(items, 1):
         filas.append([str(n), str(it.get("material_id") or ""),
-                      Paragraph(it.get("descripcion") or "—", estilo_desc),
+                      Paragraph(escape(it.get("descripcion") or "—"), estilo_desc),
                       it.get("unidad") or "Unidad", _num(it.get("cantidad"))])
     col_widths = [35, 35, width - 280, 65, 45]
     tabla = Table(filas, colWidths=col_widths, repeatRows=1)
@@ -118,17 +121,20 @@ def generar(s: dict) -> bytes:
     resto = tabla
     y = y_tabla_fin
     while True:
-        alto_total = resto.wrapOn(capa, width - 2 * MARGEN, y - MARGEN)[1]
-        if alto_total <= y - MARGEN:
+        alto_total = resto.wrapOn(capa, width - 2 * MARGEN, y - Y_PIE)[1]
+        if alto_total <= y - Y_PIE:
             resto.drawOn(capa, MARGEN, y - alto_total)
             break
-        partes = resto.split(width - 2 * MARGEN, y - MARGEN)
+        partes = resto.split(width - 2 * MARGEN, y - Y_PIE)
         if not partes:
-            resto.drawOn(capa, MARGEN, MARGEN)
-            break
+            # ni una fila entra en esta hoja: se pasa a una página nueva
+            capa.showPage()
+            capa = nueva()
+            y = height - 130
+            continue
         parte = partes[0]
         resto = partes[1] if len(partes) > 1 else None
-        alto_parte = parte.wrapOn(capa, width - 2 * MARGEN, y - MARGEN)[1]
+        alto_parte = parte.wrapOn(capa, width - 2 * MARGEN, y - Y_PIE)[1]
         parte.drawOn(capa, MARGEN, y - alto_parte)
         if resto is None:
             break
@@ -151,8 +157,12 @@ def generar(s: dict) -> bytes:
 
 
 def _num(v) -> str:
+    import math
+
     try:
         n = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return "—"
+    if not math.isfinite(n):
         return "—"
     return f"{n:,.2f}".rstrip("0").rstrip(".") if n != int(n) else f"{int(n):,}"

@@ -143,6 +143,35 @@ def test_los_modulos_estan_registrados():
     assert "solicitudes" not in auth.MODULOS_POR_ROL["asesor"]
 
 
+def _endpoint(method, path):
+    """Devuelve la función de ruta que matchea (FULL) el path, o None."""
+    from starlette.routing import Match
+
+    for r in dashboard.app.routes:
+        if not hasattr(r, "matches"):
+            continue
+        scope = {"type": "http", "method": method, "path": path,
+                 "headers": [], "query_string": b"", "path_params": {},
+                 "app": dashboard.app, "router": dashboard.app.router}
+        try:
+            match, _ = r.matches(scope)
+        except Exception:  # noqa: BLE001
+            continue
+        if match == Match.FULL:
+            return getattr(r, "endpoint", None)
+    return None
+
+
+def test_las_rutas_fijas_no_quedan_tapadas_por_las_dinamicas():
+    # regresión: /solicitudes/precios caía en /solicitudes/{sid} y daba 422
+    assert _endpoint("GET", "/solicitudes/precios") is dashboard.precios_lista
+    assert _endpoint("POST", "/solicitudes/precios") is dashboard.precios_guardar
+    assert _endpoint("GET", "/solicitudes/5.pdf") is dashboard.solicitud_pdf
+    assert _endpoint("GET", "/solicitudes/5") is dashboard.solicitud_editar
+    assert _endpoint("POST", "/solicitudes/5/items") is dashboard.solicitud_items_guardar
+    assert _endpoint("POST", "/solicitudes/precios/3/precio") is dashboard.precio_nuevo
+
+
 def test_importar_excel_siembra_precios_y_solicitudes(db_path, tmp_path):
     import openpyxl
 
