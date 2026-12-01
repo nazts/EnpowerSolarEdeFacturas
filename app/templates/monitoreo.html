@@ -44,26 +44,14 @@
   .mn-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
   .mn-panel > h4{margin:0;padding:12px 16px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);border-bottom:1px solid var(--line)}
   .mn-panel .mn-body{padding:14px 16px}
-  /* escena isométrica 2.5D */
+  /* escena SCADA de flujo (tarjetas + líneas direccionales) */
   .mn-scene{width:100%;height:auto;display:block;color:var(--txt)}
-  .sc-solar{--c:var(--accent2,#E8A33D)} .sc-red{--c:var(--info,#3E7CB1)} .sc-casa{--c:var(--ok,#2F9E44)} .sc-bat{--c:var(--accent,#7A5CC7)} .sc-inversor{--c:#E8743B}
-  .sc-l{fill:var(--card2);fill:color-mix(in srgb,var(--c) 22%,var(--card2));stroke:var(--line);stroke-width:1;stroke-linejoin:round}
-  .sc-r{fill:var(--card);fill:color-mix(in srgb,var(--c) 34%,var(--card));stroke:var(--line);stroke-width:1;stroke-linejoin:round}
-  .sc-t{fill:var(--card);fill:color-mix(in srgb,var(--c) 52%,var(--card));stroke:var(--line);stroke-width:1;stroke-linejoin:round}
-  .sc-roof{fill:var(--c);fill-opacity:.8;stroke:var(--line);stroke-width:1;stroke-linejoin:round}
-  .sc-roof2{fill:var(--c);fill-opacity:.55;stroke:var(--line);stroke-width:1;stroke-linejoin:round}
-  .sc-cell{fill:var(--c);transition:fill-opacity .6s}
-  .sc-pole{stroke:var(--muted);stroke-width:4;stroke-linecap:round;fill:none}
-  .sc-ground{fill:var(--line);fill-opacity:.35}
-  .sc-sun{fill:var(--accent2,#E8A33D)}
-  .sc-rays{stroke:var(--accent2,#E8A33D);stroke-width:2.5;stroke-linecap:round;transform-origin:70px 55px;animation:mn-gira 24s linear infinite}
-  @keyframes mn-gira{to{transform:rotate(360deg)}}
-  .sc-nm{font-size:12px;font-weight:700;fill:var(--muted);text-anchor:middle;letter-spacing:.5px;text-transform:uppercase;paint-order:stroke;stroke:var(--card);stroke-width:4px}
-  .sc-val{font-family:'Genos',monospace;font-size:21px;font-weight:600;fill:var(--txt);text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-width:4px}
-  .sc-val .u{font-size:12px;fill:var(--muted)}
-  .sc-flow{fill:none;stroke-linecap:round;stroke-dasharray:8 7;animation:mn-flujo 1s linear infinite}
-  .sc-flowbg{fill:none;stroke-linecap:round;opacity:.16}
+  .sc-flow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:8 7}
+  .sc-flow-fwd{animation:mn-flujo 1s linear infinite}
+  .sc-flow-rev{animation:mn-flujo-rev 1s linear infinite}
+  .sc-flowbg{fill:none;stroke-linecap:round;opacity:.15}
   @keyframes mn-flujo{to{stroke-dashoffset:-15}}
+  @keyframes mn-flujo-rev{to{stroke-dashoffset:15}}
   /* kpis grandes en vivo */
   .mn-live{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
   .mn-live .k{background:var(--card2);border-radius:14px;padding:12px 14px}
@@ -152,7 +140,7 @@
     <div class="mn-cols">
       <div class="mn-panel">
         <h4>Flujo de energía (en vivo)</h4>
-        <div class="mn-body"><svg id="mnFlujoSvg" class="mn-scene" viewBox="0 0 640 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flujo de energía 2D"></svg></div>
+        <div class="mn-body"><svg id="mnFlujoSvg" class="mn-scene" viewBox="0 0 860 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flujo de energía 2D"></svg></div>
         <h4>Potencia en vivo</h4>
         <div class="mn-body"><div class="mn-live" id="mnLive"></div></div>
       </div>
@@ -615,125 +603,238 @@
     setTimeout(function(){ if (miChart) miChart.resize(); }, 30);
   }
 
-  // ---- escena isométrica 2.5D ----
-  var K = 0.866;
-  function isoBox(x, y, a, b, h){
-    // (x,y) = vértice inferior frontal; a = lado derecho, b = lado izquierdo, h = alto
-    var F=[x,y], R=[x+a*K,y-a*.5], Lf=[x-b*K,y-b*.5], B=[Lf[0]+a*K,Lf[1]-a*.5];
-    function pt(p,dy){ return p[0].toFixed(1)+','+(p[1]-dy).toFixed(1); }
-    return '<polygon class="sc-l" points="'+pt(Lf,0)+' '+pt(F,0)+' '+pt(F,h)+' '+pt(Lf,h)+'"/>' +
-           '<polygon class="sc-r" points="'+pt(F,0)+' '+pt(R,0)+' '+pt(R,h)+' '+pt(F,h)+'"/>' +
-           '<polygon class="sc-t" points="'+pt(Lf,h)+' '+pt(F,h)+' '+pt(R,h)+' '+pt(B,h)+'"/>';
-  }
-  var ANCLA = { solar:[120,145], inversor:[320,260], casa:[520,180], bateria:[175,305], red:[520,332] };
-  // iconos Lucide (ISC) incrustados — 24×24, stroke
-  var IC = '#3a3a3f';
-  var LP = {
-    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
-    solar: '<path d="M11 2h2"/><path d="m14.28 14-4.56 8"/><path d="m21 22-1.558-4H4.558"/><path d="M3 10v2"/><path d="M6.245 15.04A2 2 0 0 1 8 14h12a1 1 0 0 1 .864 1.505l-3.11 5.457A2 2 0 0 1 16 22H4a1 1 0 0 1-.863-1.506z"/><path d="M7 2a4 4 0 0 1-4 4"/><path d="m8.66 7.66 1.41 1.41"/>',
-    home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
-    red: '<path d="M12 2v20"/><path d="M2 5h20"/><path d="M3 3v2"/><path d="M7 3v2"/><path d="M17 3v2"/><path d="M21 3v2"/><path d="m19 5-7 7-7-7"/>'
+  // ---- escena SCADA de flujo (estilo tarjeta, paleta Enpower) ----
+  var FLUJO = {
+    solar: '#E8A33D',       // dorado: paneles
+    casa: '#2F9E44',        // verde: consumo casa
+    batCarga: '#2F9E44',    // verde: batería cargando
+    batDescarga: '#D68910', // ámbar: batería descargando
+    redImporta: '#C0392B',  // rojo: importando de red
+    redInyecta: '#2F9E44',  // verde: inyectando a red
+    reposo: '#9AA0A6'       // gris: reposo/espera
   };
-  function lucide(inner, x, y, size){
-    var sc = size/24;
-    return '<g transform="translate('+(x-size/2).toFixed(1)+' '+(y-size/2).toFixed(1)+') scale('+sc.toFixed(3)+')" stroke="'+IC+'" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke">'+inner+'</g>';
+  function tarjeta(x, y, ancho, alto, rx, id){
+    return '<g transform="translate('+x+' '+y+')">' +
+      '<rect id="'+id+'-card" x="'+(-ancho/2)+'" y="'+(-alto/2)+'" width="'+ancho+'" height="'+alto+'" rx="'+rx+'" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>' +
+      '</g>';
   }
   function escenaBase(){
-    var s = '', i, c;
-    // líneas de flujo primero (quedan debajo de los iconos)
+    var s = '';
     s += '<g id="mnFlujoLineas"></g>';
-    // panel solar
-    s += '<g class="sc-solar">' + lucide(LP.solar, 120, 152, 56) + '</g>';
-    // inversor (genérico, sin marca)
-    s += '<g class="sc-inversor">';
-    s += '<rect x="296" y="220" width="48" height="64" rx="6" fill="#4a4a52" stroke="#3a3a3f" stroke-width="1"/>';
-    s += '<text x="320" y="249" fill="#ffffff" font-size="8.5" font-weight="700" text-anchor="middle" font-family="inherit">INVERSOR</text>';
-    s += '<rect x="308" y="257" width="24" height="9" rx="1.5" fill="#ffffff" stroke="#ffffff" stroke-width="0.5"/>';
-    s += '<circle cx="320" cy="261.5" r="2" fill="var(--accent2,#E8A33D)"/>';
-    for (c=0;c<4;c++) s += '<rect x="'+(303+c*8)+'" y="276" width="4" height="7" rx="1" fill="#4a4a52"/>';
+    // --- rutas de flujo ---
+    s += '<g id="mnRutaSolar">' +
+      '<path class="sc-flowbg" d="M 430 142 L 430 222" stroke="'+FLUJO.solar+'" stroke-width="6"/>' +
+      '<path class="sc-flow" id="mnPathSolar" d="M 430 142 L 430 222" stroke="'+FLUJO.solar+'" stroke-width="3" opacity="0.85"/>' +
+      '</g>';
+    s += '<g id="mnRutaCasa">' +
+      '<path class="sc-flowbg" d="M 498 280 L 668 280" stroke="'+FLUJO.casa+'" stroke-width="6"/>' +
+      '<path class="sc-flow" id="mnPathCasa" d="M 498 280 L 668 280" stroke="'+FLUJO.casa+'" stroke-width="3" opacity="0.85"/>' +
+      '</g>';
+    s += '<g id="mnBadgeCasa" transform="translate(583,256)"><rect x="-46" y="-12" width="92" height="22" rx="11" fill="var(--card)" stroke="var(--line)"/><text id="mnBadgeCasaTxt" x="0" y="3.5" text-anchor="middle" fill="'+FLUJO.casa+'" font-size="10" font-weight="700">SUMINISTRO</text></g>';
+    s += '<g id="mnRutaBat">' +
+      '<path class="sc-flowbg" d="M 430 338 L 430 418" stroke="'+FLUJO.batCarga+'" stroke-width="6"/>' +
+      '<path class="sc-flow" id="mnPathBat" d="M 430 338 L 430 418" stroke="'+FLUJO.batCarga+'" stroke-width="3" opacity="0.85"/>' +
+      '</g>';
+    s += '<g id="mnBadgeBat" transform="translate(495,378)"><rect x="-50" y="-11" width="100" height="22" rx="11" fill="var(--card)" stroke="var(--line)"/><text id="mnBadgeBatTxt" x="0" y="3.5" text-anchor="middle" fill="'+FLUJO.reposo+'" font-size="10" font-weight="700">REPOSO</text></g>';
+    s += '<g id="mnRutaRed">' +
+      '<path class="sc-flowbg" d="M 192 280 L 362 280" stroke="'+FLUJO.redImporta+'" stroke-width="6"/>' +
+      '<path class="sc-flow" id="mnPathRed" d="M 192 280 L 362 280" stroke="'+FLUJO.redImporta+'" stroke-width="3" opacity="0.85"/>' +
+      '</g>';
+    s += '<g id="mnBadgeRed" transform="translate(277,256)"><rect x="-48" y="-12" width="96" height="22" rx="11" fill="var(--card)" stroke="var(--line)"/><text id="mnBadgeRedTxt" x="0" y="3.5" text-anchor="middle" fill="'+FLUJO.reposo+'" font-size="10" font-weight="700">EN ESPERA</text></g>';
+
+    // --- NODO 1: PANELES SOLARES ---
+    s += '<g id="node-solar" transform="translate(430,76)">';
+    s += '<rect x="-78" y="-56" width="156" height="118" rx="16" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>';
+    s += '<g transform="translate(0,-18)">';
+    s += '<circle cx="30" cy="-20" r="9" fill="'+FLUJO.solar+'" opacity="0.9"/>';
+    s += '<g stroke="'+FLUJO.solar+'" stroke-width="1.5" stroke-linecap="round" opacity="0.7"><line x1="30" y1="-33" x2="30" y2="-30"/><line x1="30" y1="-10" x2="30" y2="-7"/><line x1="17" y1="-20" x2="20" y2="-20"/><line x1="40" y1="-20" x2="43" y2="-20"/></g>';
+    s += '<polygon points="-28,-12 18,-12 26,16 -36,16" fill="var(--card2)" stroke="'+FLUJO.solar+'" stroke-width="1.5" stroke-linejoin="round"/>';
+    s += '<line x1="-13" y1="-12" x2="-17" y2="16" stroke="'+FLUJO.solar+'" stroke-width="1" opacity="0.5"/><line x1="3" y1="-12" x2="5" y2="16" stroke="'+FLUJO.solar+'" stroke-width="1" opacity="0.5"/><line x1="-31" y1="-2" x2="21" y2="-2" stroke="'+FLUJO.solar+'" stroke-width="1" opacity="0.5"/><line x1="-34" y1="7" x2="24" y2="7" stroke="'+FLUJO.solar+'" stroke-width="1" opacity="0.5"/>';
+    s += '<line x1="-5" y1="16" x2="-5" y2="23" stroke="var(--muted)" stroke-width="2.5"/><line x1="-16" y1="23" x2="6" y2="23" stroke="var(--muted)" stroke-width="2.5" stroke-linecap="round"/>';
     s += '</g>';
-    // batería (negra, celdas dinámicas, terminal a la derecha)
-    s += '<g class="sc-bat">';
-    s += '<rect x="134" y="292" width="62" height="26" rx="5" fill="#2f2f34" stroke="#3a3a3f" stroke-width="1"/>';
-    for (c=0;c<5;c++){
-      s += '<rect class="sc-cell" id="mnCelda'+c+'" x="'+(139+c*11).toFixed(1)+'" y="296" width="8" height="18" rx="1" fill="#2F9E44" fill-opacity=".12"/>';
-    }
-    for (c=1;c<5;c++) s += '<line x1="'+(139+c*11).toFixed(1)+'" y1="296" x2="'+(139+c*11).toFixed(1)+'" y2="314" stroke="#cccccc" stroke-width="1" stroke-opacity=".5"/>';
-    s += '<rect x="196" y="300" width="5" height="10" rx="1" fill="#2f2f34"/>';
+    s += '<text x="0" y="26" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="700">PANELES SOLARES</text>';
+    s += '<text id="mnV-solar" x="0" y="47" text-anchor="middle" fill="'+FLUJO.solar+'" font-size="17" font-weight="700" style="font-family:\'Genos\',monospace">— kW</text>';
     s += '</g>';
-    // casa
-    s += '<g class="sc-casa">' + lucide(LP.home, 520, 165, 48) + '</g>';
-    // torre de red
-    s += '<g class="sc-red">' + lucide(LP.red, 520, 340, 46) + '</g>';
-    // etiquetas
-    function lab(id, x, y, nm, u){
-      return '<text class="sc-nm" x="'+x+'" y="'+y+'">'+nm+'</text>' +
-             '<text class="sc-val" x="'+x+'" y="'+(y+22)+'"><tspan id="mnV-'+id+'">—</tspan><tspan class="u" dx="3">'+u+'</tspan></text>';
-    }
-    s += lab('solar', 120, 196, 'Solar', 'kW') + lab('inversor', 320, 340, 'Inversor', 'kW') + lab('casa', 520, 210, 'Casa', 'kW') +
-         lab('bateria', 165, 342, 'Batería', 'kW') + lab('red', 520, 382, 'Red', 'kW');
-    s += '<text class="sc-nm" id="mnSoc" x="165" y="390" style="font-size:11px"></text>';
+
+    // --- NODO 2: INVERSOR ---
+    s += '<g id="node-inversor" transform="translate(430,280)">';
+    s += '<rect x="-66" y="-56" width="132" height="112" rx="18" fill="var(--card)" stroke="var(--line)" stroke-width="2"/>';
+    s += '<rect x="-32" y="-38" width="64" height="58" rx="8" fill="var(--card2)" stroke="var(--line)" stroke-width="1.5"/>';
+    s += '<rect x="-22" y="-28" width="44" height="20" rx="3" fill="#0c4a6e" stroke="#0284c7" stroke-width="1"/>';
+    s += '<text x="-10" y="-14" text-anchor="middle" fill="#38bdf8" font-size="9" font-weight="700">DC</text><line x1="-1" y1="-23" x2="3" y2="-13" stroke="#38bdf8" stroke-width="1" opacity="0.7"/><text x="12" y="-14" text-anchor="middle" fill="#34d399" font-size="9" font-weight="700">AC</text>';
+    s += '<circle id="inv-led-1" cx="-14" cy="4" r="3" fill="#2F9E44"/><circle id="inv-led-2" cx="0" cy="4" r="3" fill="#38bdf8"/><circle id="inv-led-3" cx="14" cy="4" r="3" fill="var(--muted)"/>';
+    s += '<line x1="-18" y1="13" x2="18" y2="13" stroke="var(--line)" stroke-width="2" stroke-linecap="round"/>';
+    s += '<text x="0" y="38" text-anchor="middle" fill="var(--txt)" font-size="13" font-weight="700">INVERSOR</text>';
+    s += '<text id="mnInvEstado" x="0" y="50" text-anchor="middle" fill="#2F9E44" font-size="9.5" font-weight="700">OPERATIVO</text>';
+    s += '</g>';
+
+    // --- NODO 3: CASA ---
+    s += '<g id="node-casa" transform="translate(745,280)">';
+    s += '<rect x="-76" y="-58" width="152" height="116" rx="16" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>';
+    s += '<g transform="translate(0,-16)">';
+    s += '<polygon points="-28,2 0,-22 28,2" fill="none" stroke="'+FLUJO.casa+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+    s += '<path d="M -21 0 L -21 22 L 21 22 L 21 0" fill="var(--card2)" stroke="'+FLUJO.casa+'" stroke-width="2" stroke-linejoin="round"/>';
+    s += '<rect x="-6" y="7" width="12" height="15" rx="1.5" fill="var(--line)" stroke="'+FLUJO.casa+'" stroke-width="1.2"/>';
+    s += '<rect id="mnWin1" x="-16" y="4" width="7" height="7" rx="1" fill="#fde047" opacity="0.85"/><rect id="mnWin2" x="9" y="4" width="7" height="7" rx="1" fill="#fde047" opacity="0.85"/>';
+    s += '</g>';
+    s += '<text x="0" y="26" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="700">CONSUMO CASA</text>';
+    s += '<text id="mnV-casa" x="0" y="47" text-anchor="middle" fill="'+FLUJO.casa+'" font-size="17" font-weight="700" style="font-family:\'Genos\',monospace">— kW</text>';
+    s += '</g>';
+
+    // --- NODO 4: BATERÍA ---
+    s += '<g id="node-bateria" transform="translate(430,482)">';
+    s += '<rect id="mnBatCard" x="-86" y="-60" width="172" height="120" rx="16" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>';
+    s += '<g transform="translate(-46,-22)">';
+    s += '<rect x="8" y="-14" width="14" height="5" rx="1.5" fill="var(--muted)"/>';
+    s += '<rect x="0" y="-9" width="30" height="44" rx="5" fill="var(--card2)" stroke="var(--line)" stroke-width="2"/>';
+    s += '<rect id="mnBatFill" x="3.5" y="2" width="23" height="29.5" rx="2.5" fill="#2F9E44"/>';
+    s += '<path d="M 16 4 L 11 14 L 15 14 L 14 22 L 19 12 L 15 12 Z" fill="#fff" opacity="0.9"/>';
+    s += '</g>';
+    s += '<text x="18" y="-22" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="700">BATERÍA</text>';
+    s += '<text id="mnV-soc" x="18" y="2" text-anchor="middle" fill="#2F9E44" font-size="18" font-weight="700" style="font-family:\'Genos\',monospace">—%</text>';
+    s += '<text id="mnV-bat" x="18" y="22" text-anchor="middle" fill="var(--muted)" font-size="12.5" font-weight="700">— kW</text>';
+    s += '<text id="mnBatEstado" x="-2" y="47" text-anchor="middle" fill="#2F9E44" font-size="10" font-weight="700">EN REPOSO</text>';
+    s += '</g>';
+
+    // --- NODO 5: RED ELÉCTRICA ---
+    s += '<g id="node-red" transform="translate(115,280)">';
+    s += '<rect id="mnRedCard" x="-76" y="-58" width="152" height="116" rx="16" fill="var(--card)" stroke="var(--line)" stroke-width="1.5"/>';
+    s += '<g transform="translate(0,-16)" stroke="var(--muted)" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">';
+    s += '<path d="M -16 22 L -4 -22 L 4 -22 L 16 22"/><line x1="-18" y1="-10" x2="18" y2="-10"/><line x1="-22" y1="2" x2="22" y2="2"/><line x1="-10" y1="2" x2="12" y2="18"/><line x1="10" y1="2" x2="-12" y2="18"/><line x1="-7" y1="-10" x2="8" y2="2"/><line x1="7" y1="-10" x2="-8" y2="2"/>';
+    s += '</g>';
+    s += '<text x="0" y="24" text-anchor="middle" fill="var(--muted)" font-size="12" font-weight="700">RED ELÉCTRICA</text>';
+    s += '<text id="mnV-red" x="0" y="45" text-anchor="middle" fill="var(--muted)" font-size="16" font-weight="700" style="font-family:\'Genos\',monospace">— kW</text>';
+    s += '<text id="mnRedEstado" x="0" y="56" text-anchor="middle" fill="var(--muted)" font-size="9.5" font-weight="700">EN ESPERA</text>';
+    s += '</g>';
     return s;
+  }
+
+  function dirFlujo(path, dir){
+    path.classList.remove('sc-flow-fwd', 'sc-flow-rev');
+    if (dir > 0) path.classList.add('sc-flow-fwd');
+    else if (dir < 0) path.classList.add('sc-flow-rev');
+  }
+  function badge(id, txt, color){
+    var b = $('#'+id);
+    if (b){ b.textContent = txt; b.setAttribute('fill', color); }
   }
   function pintarFlujo(flujo, e, h){
     var svg = $('#mnFlujoSvg');
     if (!svg.dataset.init){ svg.innerHTML = escenaBase(); svg.dataset.init = '1'; }
     e = e || {}; h = h || {};
-    // flujos construidos desde las potencias reales (kW), todo pasando por el inversor
-    var pv = Number(e.pvPower) || 0;                 // kW solar
-    var carga = (Number(e.loadPower) || 0) / 1000;   // kW casa
-    var red = Number(h.potencia_red) || 0;           // kW (+ importa, - exporta)
-    var bat = Number(h.potencia_bateria) || 0;       // kW (+ descarga, - carga)
-    var aristas = {}, total = 0;
-    function add(s, t, v){
-      if (!(v > 0.001)) return;
-      aristas[s+'>'+t] = (aristas[s+'>'+t] || 0) + v; total += v;
-    }
-    add('solar', 'inversor', pv);                 // paneles → inversor
-    if (red > 0) add('red', 'inversor', red);     // red → inversor (importa)
-    else add('inversor', 'red', -red);            // inversor → red (exporta)
-    if (bat > 0) add('bateria', 'inversor', bat); // batería → inversor (descarga)
-    else add('inversor', 'bateria', -bat);        // inversor → batería (carga)
-    add('inversor', 'casa', carga);               // inversor → casa
-    // potencia que procesa el inversor = suma de entradas
-    var invIn = (aristas['solar>inversor']||0) + (aristas['red>inversor']||0) + (aristas['bateria>inversor']||0);
-    h.potencia_inversor = invIn;
-    var out = '';
-    Object.keys(aristas).forEach(function(k){
-      var a = k.split('>'), s = ANCLA[a[0]], t = ANCLA[a[1]];
-      // ruta ortogonal con codo en L (rectas, estilo diagrama técnico)
-      var d;
-      if (Math.abs(t[0]-s[0]) > Math.abs(t[1]-s[1])){
-        d = 'M'+s[0]+' '+s[1]+' L'+t[0]+' '+s[1]+' L'+t[0]+' '+t[1];
-      } else {
-        d = 'M'+s[0]+' '+s[1]+' L'+s[0]+' '+t[1]+' L'+t[0]+' '+t[1];
-      }
-      var w = Math.max(2, Math.min(8, 2 + aristas[k]/(total||1)*7));
-      var col = COLOR[a[0]];
-      var rc = ' fill="none" stroke-linejoin="round" stroke-linecap="round"';
-      out += '<path class="sc-flowbg" d="'+d+'" stroke="'+col+'" stroke-width="'+w.toFixed(1)+'"'+rc+'/>' +
-             '<path class="sc-flow" d="'+d+'" stroke="'+col+'" stroke-width="'+(w*0.6).toFixed(1)+'"'+rc+'/>' +
-             '<circle cx="'+s[0]+'" cy="'+s[1]+'" r="3" fill="'+col+'"/>' +
-             '<circle cx="'+t[0]+'" cy="'+t[1]+'" r="3" fill="'+col+'"/>';
-    });
-    $('#mnFlujoLineas').innerHTML = out;
-    var gsolar = document.querySelector('#mnFlujoSvg .sc-solar');
-    if (gsolar) gsolar.style.opacity = (Number(e.pvPower) > 0) ? 1 : 0.35;
-    function nodo(id, clave, v, dec){
-      var el = $('#mnV-'+id);
-      if (v == null || isNaN(v)){ el.textContent = '—'; return; }
-      animarNumero(el, clave, Number(v), dec);
-    }
-    nodo('solar', 'nSolar', e.pvPower, 2);
-    nodo('inversor', 'nInversor', h.potencia_inversor, 2);
-    nodo('casa', 'nCasa', (Number(e.loadPower)||0)/1000, 2);
-    nodo('red', 'nRed', h.potencia_red, 2);
-    nodo('bateria', 'nBat', h.potencia_bateria, 2);
+    // potencias reales en kW (convención API: grid+ inyecta, bat+ carga)
+    var pv = Number(e.pvPower) || 0;
+    var carga = (Number(e.loadPower) || 0) / 1000;
+    var red = Number(h.potencia_red) || 0;
+    var bat = Number(h.potencia_bateria) || 0;
     var soc = (h.soc != null && !isNaN(h.soc)) ? Number(h.soc) : null;
-    $('#mnSoc').textContent = soc != null ? ('Carga '+soc+'%') : '';
-    for (var c=0;c<5;c++){
-      var el = $('#mnCelda'+c);
-      if (el) el.setAttribute('fill-opacity', (soc != null && soc > c*20) ? '.9' : '.15');
+    var online = h.estado !== 'fuera de línea';
+    var offgrid = String(h.sistema || '').toLowerCase().indexOf('off') >= 0;
+    var tieneBat = soc != null;
+
+    // valores
+    var vsolar = $('#mnV-solar'); if (vsolar) vsolar.textContent = fmt(pv, 2) + ' kW';
+    var vcasa = $('#mnV-casa'); if (vcasa) vcasa.textContent = fmt(carga, 2) + ' kW';
+
+    // SOLAR -> INVERSOR
+    var pSolar = $('#mnPathSolar');
+    if (pSolar){
+      pSolar.setAttribute('opacity', pv > 0.01 ? '0.85' : '0.12');
+      dirFlujo(pSolar, pv > 0.01 ? 1 : 0);
+    }
+
+    // INVERSOR -> CASA
+    var pCasa = $('#mnPathCasa');
+    if (pCasa){
+      pCasa.setAttribute('opacity', carga > 0.01 ? '0.85' : '0.15');
+      dirFlujo(pCasa, carga > 0.01 ? 1 : 0);
+    }
+    var winO = online ? '0.85' : '0.2';
+    var w1 = $('#mnWin1'), w2 = $('#mnWin2');
+    if (w1) w1.setAttribute('opacity', winO);
+    if (w2) w2.setAttribute('opacity', winO);
+
+    // INVERSOR
+    var inv = $('#mnInvEstado'), led3 = $('#inv-led-3');
+    if (!online){
+      if (inv){ inv.textContent = 'FUERA DE LÍNEA'; inv.setAttribute('fill', '#C0392B'); }
+      if (led3) led3.setAttribute('fill', '#C0392B');
+    } else {
+      if (inv){ inv.textContent = 'OPERATIVO'; inv.setAttribute('fill', '#2F9E44'); }
+      if (led3) led3.setAttribute('fill', 'var(--muted)');
+    }
+
+    // BATERÍA
+    var pBat = $('#mnPathBat'), fillB = $('#mnBatFill'), vSoc = $('#mnV-soc'), vBat = $('#mnV-bat'), bBat = $('#mnBatEstado');
+    if (!tieneBat){
+      var nb = $('#node-bateria'); if (nb) nb.setAttribute('opacity', '0.28');
+      if (pBat) pBat.setAttribute('opacity', '0.15');
+      if (vSoc) vSoc.textContent = '--%';
+      if (vBat){ vBat.textContent = 'Sin batería'; vBat.setAttribute('fill', 'var(--muted)'); }
+      if (bBat){ bBat.textContent = 'NO INSTALADA'; bBat.setAttribute('fill', 'var(--muted)'); }
+      badge('mnBadgeBatTxt', 'SIN BATERÍA', FLUJO.reposo);
+    } else {
+      var nb = $('#node-bateria'); if (nb) nb.setAttribute('opacity', '1');
+      var fillH = Math.max(2, (soc / 100) * 37);
+      if (fillB){ fillB.setAttribute('height', fillH.toFixed(1)); fillB.setAttribute('y', (31.5 - fillH).toFixed(1)); }
+      var barColor = soc <= 20 ? '#C0392B' : (soc <= 45 ? '#D68910' : '#2F9E44');
+      if (fillB) fillB.setAttribute('fill', barColor);
+      if (vSoc) vSoc.textContent = soc + '%';
+      if (bat > 0.01){
+        // cargando: inversor -> batería (hacia abajo)
+        if (vBat){ vBat.textContent = '+' + fmt(bat, 2) + ' kW'; vBat.setAttribute('fill', FLUJO.batCarga); }
+        if (bBat){ bBat.textContent = 'CARGANDO'; bBat.setAttribute('fill', FLUJO.batCarga); }
+        if (pBat){ pBat.setAttribute('stroke', FLUJO.batCarga); pBat.setAttribute('opacity', '0.85'); }
+        dirFlujo(pBat, 1);
+        badge('mnBadgeBatTxt', 'CARGANDO', FLUJO.batCarga);
+      } else if (bat < -0.01){
+        // descargando: batería -> inversor (hacia arriba)
+        if (vBat){ vBat.textContent = fmt(bat, 2) + ' kW'; vBat.setAttribute('fill', FLUJO.batDescarga); }
+        if (bBat){ bBat.textContent = 'DESCARGANDO'; bBat.setAttribute('fill', FLUJO.batDescarga); }
+        if (pBat){ pBat.setAttribute('stroke', FLUJO.batDescarga); pBat.setAttribute('opacity', '0.85'); }
+        dirFlujo(pBat, -1);
+        badge('mnBadgeBatTxt', 'DESCARGANDO', FLUJO.batDescarga);
+      } else {
+        if (vBat){ vBat.textContent = '0.00 kW'; vBat.setAttribute('fill', 'var(--muted)'); }
+        if (bBat){ bBat.textContent = soc >= 100 ? 'CARGA COMPLETA' : (soc <= 10 ? 'NIVEL MÍNIMO' : 'EN REPOSO'); bBat.setAttribute('fill', FLUJO.reposo); }
+        if (pBat) pBat.setAttribute('opacity', '0.12');
+        dirFlujo(pBat, 0);
+        badge('mnBadgeBatTxt', soc >= 100 ? 'COMPLETA' : 'REPOSO', FLUJO.reposo);
+      }
+    }
+
+    // RED
+    var pRed = $('#mnPathRed'), vRed = $('#mnV-red'), bRed = $('#mnRedEstado');
+    if (offgrid){
+      var nr = $('#node-red'); if (nr) nr.setAttribute('opacity', '0.4');
+      if (pRed) pRed.setAttribute('opacity', '0.08');
+      if (vRed){ vRed.textContent = 'OFF'; vRed.setAttribute('fill', 'var(--muted)'); }
+      if (bRed){ bRed.textContent = 'DESCONECTADA'; bRed.setAttribute('fill', '#C0392B'); }
+      badge('mnBadgeRedTxt', 'DESCONECTADA', '#C0392B');
+      dirFlujo(pRed, 0);
+    } else {
+      var nr = $('#node-red'); if (nr) nr.setAttribute('opacity', '1');
+      if (red > 0.01){
+        // inyectando a red (inversor -> red)
+        if (vRed){ vRed.textContent = fmt(red, 2) + ' kW'; vRed.setAttribute('fill', FLUJO.redInyecta); }
+        if (bRed){ bRed.textContent = 'INYECTANDO'; bRed.setAttribute('fill', FLUJO.redInyecta); }
+        if (pRed){ pRed.setAttribute('stroke', FLUJO.redInyecta); pRed.setAttribute('opacity', '0.85'); }
+        dirFlujo(pRed, -1);
+        badge('mnBadgeRedTxt', 'INYECTANDO', FLUJO.redInyecta);
+      } else if (red < -0.01){
+        // importando de red (red -> inversor)
+        if (vRed){ vRed.textContent = fmt(Math.abs(red), 2) + ' kW'; vRed.setAttribute('fill', FLUJO.redImporta); }
+        if (bRed){ bRed.textContent = 'CONSUMIENDO'; bRed.setAttribute('fill', FLUJO.redImporta); }
+        if (pRed){ pRed.setAttribute('stroke', FLUJO.redImporta); pRed.setAttribute('opacity', '0.85'); }
+        dirFlujo(pRed, 1);
+        badge('mnBadgeRedTxt', 'IMPORTANDO', FLUJO.redImporta);
+      } else {
+        if (vRed){ vRed.textContent = '0.00 kW'; vRed.setAttribute('fill', 'var(--muted)'); }
+        if (bRed){ bRed.textContent = 'EN ESPERA'; bRed.setAttribute('fill', FLUJO.reposo); }
+        if (pRed) pRed.setAttribute('opacity', '0.12');
+        dirFlujo(pRed, 0);
+        badge('mnBadgeRedTxt', '0 kW', FLUJO.reposo);
+      }
     }
   }
 
