@@ -92,27 +92,11 @@
   .mn-stars i{position:absolute;width:2px;height:2px;border-radius:50%;background:var(--accent2,#E8A33D);opacity:.15;animation:mn-twk 3s ease-in-out infinite}
   @keyframes mn-twk{0%,100%{opacity:.08;transform:scale(.8)}50%{opacity:.6;transform:scale(1.5)}}
   .mn-gtit{margin:0 0 12px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
-  .mn-curva{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:4px 0 14px;min-height:150px;position:relative}
-  .mn-curva svg{width:100%;height:auto;display:block}
-  .mn-curva .vacio{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:var(--muted);font-size:13px}
-  .cv-grid{stroke:var(--line);stroke-width:1}
-  .cv-ax{fill:var(--muted);font-size:10.5px}
-  .cv-line{fill:none;stroke:var(--accent2,#E8A33D);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
-  .cv-sec{fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:.8}
-  .cv-pt{stroke:var(--card);stroke-width:1.5}
-  .cv-avg{fill:none;stroke:var(--accent,#7A5CC7);stroke-width:1.8;stroke-dasharray:5 4;stroke-linecap:round}
-  .cv-pk{fill:var(--accent2,#E8A33D);stroke:var(--card);stroke-width:2}
-  .cv-pkt{fill:var(--txt);font-family:'Genos',monospace;font-size:13px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--card2);stroke-width:3px}
-  .cv-dot{fill:var(--card,#fff);stroke:var(--accent2,#E8A33D);stroke-width:3}
+  .mn-curva{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:4px 0 14px;height:320px;position:relative}
+  .mn-curva .vacio{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:var(--muted);font-size:13px;z-index:2}
   .cv-leg{display:flex;gap:8px 16px;font-size:11px;color:var(--muted);margin:-8px 0 12px 2px;flex-wrap:wrap}
   .cv-leg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
   .cv-leg i{display:inline-block;width:16px;height:0;border-top:2.5px solid;flex:0 0 auto}
-  .cv-tip{position:absolute;z-index:6;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:11px;box-shadow:0 8px 22px -10px var(--backdrop);min-width:190px;display:none}
-  .cv-tip .t{font-weight:700;font-size:11.5px;margin-bottom:5px;color:var(--txt)}
-  .cv-tip .r{display:flex;justify-content:space-between;gap:14px;line-height:1.55;white-space:nowrap}
-  .cv-tip .r .n{color:var(--muted)}
-  .cv-tip .r .v{font-weight:600;font-variant-numeric:tabular-nums}
-  .cv-tip .r i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;flex:0 0 auto}
   .mn-g6{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
   .mn-g6 .m{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 13px}
   .mn-g6 .m small{display:block;color:var(--muted);font-size:11.5px}
@@ -220,6 +204,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/echarts.min.js"></script>
 <script>
 (function(){
   'use strict';
@@ -227,6 +212,19 @@
   var timerLista = null, timerDetalle = null;
   var suavizado = {};  // valor mostrado actual (para lerp)
   var animando = false;
+  var miChart = null;   // instancia ECharts de la curva
+  function temaVar(nombre, defecto){
+    try { var v = getComputedStyle(document.documentElement).getPropertyValue(nombre).trim(); return v || defecto; }
+    catch (e) { return defecto; }
+  }
+  var TEMA = {
+    linea: temaVar('--line', '#e2e2e2'),
+    suave: temaVar('--muted', '#888888'),
+    texto: temaVar('--txt', '#111111'),
+    card: temaVar('--card', '#ffffff'),
+    card2: temaVar('--card2', '#f6f6f6'),
+    dorado: temaVar('--accent2', '#E8A33D')
+  };
 
   // colores semánticos de los nodos
   var COLOR = { solar:'var(--accent2,#E8A33D)', inversor:'#E8743B', red:'var(--info,#3E7CB1)', casa:'var(--ok,#2F9E44)', bateria:'var(--accent,#7A5CC7)' };
@@ -466,7 +464,7 @@
     var hr = n % 12; if (hr === 0) hr = 12;
     return hr + ' ' + ampm;
   }
-  function curvaMsg(txt){ curvaKey = null; curvaDatos = null; $('#mnCurva').innerHTML = '<div class="vacio">'+esc(txt)+'</div>'; var l = $('#mnLeg'); if (l) l.innerHTML = ''; }
+  function curvaMsg(txt){ curvaKey = null; curvaDatos = null; if (miChart){ miChart.dispose(); miChart = null; } $('#mnCurva').innerHTML = '<div class="vacio">'+esc(txt)+'</div>'; var l = $('#mnLeg'); if (l) l.innerHTML = ''; }
   function pintarLeyenda(campos){
     var el = $('#mnLeg'); if (!el) return;
     el.innerHTML = (campos || []).map(function(c){
@@ -510,16 +508,6 @@
       return { k: k, lab: lab, time: g.pts.length ? g.pts[g.pts.length-1].time : null, valores: valores, pt: g.pts.length ? g.pts[g.pts.length-1] : null };
     });
   }
-  function suave(pts){
-    if (pts.length < 2) return 'M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1);
-    var d = 'M'+pts[0][0].toFixed(1)+' '+pts[0][1].toFixed(1);
-    for (var i=1;i<pts.length-1;i++){
-      var mx = (pts[i][0]+pts[i+1][0])/2, my = (pts[i][1]+pts[i+1][1])/2;
-      d += ' Q'+pts[i][0].toFixed(1)+' '+pts[i][1].toFixed(1)+' '+mx.toFixed(1)+' '+my.toFixed(1);
-    }
-    var l = pts[pts.length-1];
-    return d + ' L'+l[0].toFixed(1)+' '+l[1].toFixed(1);
-  }
   function fmtValor(v, unidad){
     if (v == null || isNaN(v)) return '—';
     if (unidad === 'kW') return Number(v).toFixed(2) + ' kW';
@@ -533,140 +521,77 @@
     pintarLeyenda(campos);
     var datos = agruparMulti(serie, p);
     var conDatos = datos.filter(function(d){ return d.pt != null; }).length;
-    var pico = 0;
-    datos.forEach(function(d){
-      CAMPOS_POTENCIA.forEach(function(c){
-        var v = d.valores[c];
-        if (v != null) pico = Math.max(pico, Math.abs(v));
-      });
-    });
-    var sinDatos = conDatos < 1 || pico <= 0;
-    if (sinDatos) pico = 1;   // escala por defecto: la gráfica se mantiene aunque no haya datos
-    var key = p + '|' + datos.map(function(d){
-      return CAMPOS_POTENCIA.map(function(c){ return (d.valores[c]||0).toFixed(2); }).join(',');
-    }).join(';');
-    if (key === curvaKey) return;
-    curvaKey = key;
-    var W = 800, H = 250, pl = 46, pr = 14, pt = 18, pb = 30, iw = W-pl-pr, ih = H-pt-pb;
-    var ymax = pico * 1.15, n = datos.length;
-    function X(i){ return pl + (n === 1 ? iw/2 : i*iw/(n-1)); }
-    function Y(v){ return pt + ih - ((v||0)/ymax)*ih; }
-    var grid = '';
-    for (var g=0; g<=4; g++){
-      var gy = pt + ih*g/4, val = ymax*(1-g/4);
-      grid += '<line class="cv-grid" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+gy.toFixed(1)+'" y2="'+gy.toFixed(1)+'" opacity="'+(g===4?1:.5)+'"/>' +
-              '<text class="cv-ax" x="'+(pl-6)+'" y="'+(gy+3.5).toFixed(1)+'" text-anchor="end">'+fmt(val, ymax>=10?0:1)+'</text>';
+    if (conDatos < 1){
+      curvaMsg('Acumulando datos… 0 puntos guardados');
+      return;
     }
-    var paso = Math.max(1, Math.ceil(n/8)), ejes = '';
-    datos.forEach(function(d,i){
-      if (i % paso === 0) ejes += '<text class="cv-ax" x="'+X(i).toFixed(1)+'" y="'+(H-8)+'" text-anchor="middle">'+esc(d.lab)+'</text>';
-    });
-    // separar curva principal (PV) del resto
-    var pvPts = [], pvIdx = [];
-    datos.forEach(function(d,i){
-      if (d.valores['pvPower'] != null){ pvPts.push([X(i), Y(d.valores['pvPower'])]); pvIdx.push({i:i, v:d.valores['pvPower']}); }
-    });
-    // curvas secundarias (todas menos PV)
-    var secundarias = '';
+    var labels = datos.map(function(d){ return d.lab; });
+    var series = [];
     CAMPOS_POTENCIA.forEach(function(c){
-      if (c === 'pvPower') return;
-      var pts = [];
-      datos.forEach(function(d,i){
-        if (d.valores[c] != null) pts.push([X(i), Y(d.valores[c])]);
-      });
-      if (!pts.length) return;
       var meta = null;
       (campos || []).forEach(function(x){ if (x.campo === c) meta = x; });
+      var nombre = (meta && meta.nombre) ? meta.nombre : c;
       var col = (meta && meta.color) ? meta.color : '#888';
-      if (pts.length >= 2) secundarias += '<path class="cv-sec" d="'+suave(pts)+'" stroke="'+col+'"/>';
-      pts.forEach(function(pt){ secundarias += '<circle class="cv-pt" cx="'+pt[0].toFixed(1)+'" cy="'+pt[1].toFixed(1)+'" r="3" fill="'+col+'"/>'; });
-    });
-    // curva principal PV (estilo galaxia: área + media móvil + pico + punto animado)
-    var lineaPv = pvPts.length >= 2 ? suave(pvPts) : '';
-    var areaPv = '';
-    if (lineaPv){
-      areaPv = lineaPv + ' L'+pvPts[pvPts.length-1][0].toFixed(1)+' '+(pt+ih).toFixed(1)+' L'+pvPts[0][0].toFixed(1)+' '+(pt+ih).toFixed(1)+' Z';
-    }
-    var puntosPv = '';
-    pvPts.forEach(function(pt){ puntosPv += '<circle class="cv-pt" cx="'+pt[0].toFixed(1)+'" cy="'+pt[1].toFixed(1)+'" r="3.5" fill="var(--accent2,#E8A33D)"/>'; });
-    var picoPv = 0, ipPv = -1;
-    pvIdx.forEach(function(x){ if (x.v > picoPv){ picoPv = x.v; ipPv = x.i; } });
-    var avgPts = [];
-    datos.forEach(function(d,i){
-      if (d.valores['pvPower'] == null) return;
-      var s = 0, c2 = 0;
-      for (var j=i-1;j<=i+1;j++){
-        if (j>=0 && j<n && datos[j].valores['pvPower'] != null){ s += datos[j].valores['pvPower']; c2++; }
+      var data = datos.map(function(d){ return d.valores[c]; });
+      var s = {
+        name: nombre, type: 'line', data: data, smooth: true,
+        symbol: data.length < 20 ? 'circle' : 'none',
+        symbolSize: 6,
+        lineStyle: { width: (c === 'pvPower') ? 2.5 : 1.6, color: col },
+        itemStyle: { color: col },
+        emphasis: { focus: 'series' }
+      };
+      if (c === 'pvPower'){
+        s.areaStyle = { color: col, opacity: 0.16 };
+        s.z = 2;
       }
-      if (c2) avgPts.push([X(i), Y(s/c2)]);
+      series.push(s);
     });
-    var extra = '';
-    if (ipPv >= 0){
-      var px = X(ipPv), py = Y(picoPv);
-      var tx = Math.max(70, Math.min(W-70, px));
-      extra += '<circle class="cv-pk" cx="'+px.toFixed(1)+'" cy="'+py.toFixed(1)+'" r="5"/>' +
-               '<text class="cv-pkt" x="'+tx.toFixed(1)+'" y="'+Math.max(12, py-11).toFixed(1)+'">Pico '+fmt(picoPv, picoPv>=10?0:2)+' kW · '+esc(datos[ipPv].lab)+'</text>';
+    var opcion = {
+      animationDuration: 400,
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: TEMA.card,
+        borderColor: TEMA.linea,
+        borderWidth: 1,
+        padding: 10,
+        textStyle: { color: TEMA.texto, fontSize: 11 },
+        extraCssText: 'border-radius:10px;box-shadow:0 8px 22px -10px rgba(0,0,0,.35);',
+        formatter: function(params){
+          if (!params || !params.length) return '';
+          var i = params[0].dataIndex;
+          var d = datos[i];
+          if (!d || !d.pt) return '';
+          var html = '<div style="font-weight:700;font-size:11.5px;margin-bottom:5px;color:'+TEMA.texto+'">'+esc(d.time || d.lab)+'</div>';
+          (campos || []).forEach(function(c){
+            var v = fmtValor(d.pt[c.campo], c.unidad);
+            html += '<div style="display:flex;justify-content:space-between;gap:14px;line-height:1.55;white-space:nowrap">' +
+                    '<span style="color:'+TEMA.suave+'"><i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:'+esc(c.color)+';margin-right:5px"></i>'+esc(c.nombre)+'</span>' +
+                    '<span style="font-weight:600;font-variant-numeric:tabular-nums;color:'+TEMA.texto+'">'+v+'</span></div>';
+          });
+          return html;
+        }
+      },
+      grid: { left: 46, right: 14, top: 24, bottom: 30 },
+      xAxis: {
+        type: 'category', data: labels, boundaryGap: false,
+        axisLine: { lineStyle: { color: TEMA.linea } },
+        axisTick: { show: false },
+        axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+      },
+      yAxis: {
+        type: 'value', splitNumber: 4,
+        splitLine: { lineStyle: { color: TEMA.linea, opacity: 0.6 } },
+        axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+      },
+      series: series
+    };
+    if (!miChart){
+      $('#mnCurva').innerHTML = '';
+      miChart = echarts.init($('#mnCurva'));
     }
-    if (lineaPv){
-      extra += '<circle class="cv-dot" r="5"><animateMotion dur="7s" repeatCount="indefinite"><mpath href="#mnCvPath"/></animateMotion></circle>';
-    }
-    var cy0 = Y(0);
-    var svg = '<svg id="mnCvSvg" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Curva de potencia">' +
-      '<defs><linearGradient id="mnCvG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent2,#E8A33D)" stop-opacity=".45"/><stop offset="1" stop-color="var(--accent2,#E8A33D)" stop-opacity="0"/></linearGradient></defs>' +
-      grid +
-      '<line x1="'+pl+'" x2="'+(W-pr)+'" y1="'+cy0.toFixed(1)+'" y2="'+cy0.toFixed(1)+'" class="cv-grid" opacity="1"/>' +
-      ejes + secundarias +
-      (sinDatos ? '<text class="cv-ax" x="'+(W/2).toFixed(1)+'" y="'+(H/2).toFixed(1)+'" text-anchor="middle" font-size="13">Acumulando datos… '+conDatos+' puntos guardados</text>' : '') +
-      (lineaPv ? '<path d="'+areaPv+'" fill="url(#mnCvG)"/>' : '') +
-      (avgPts.length >= 2 ? '<path class="cv-avg" d="'+suave(avgPts)+'"/>' : '') +
-      (lineaPv ? '<path class="cv-line" id="mnCvPath" d="'+lineaPv+'"/>' : '') +
-      puntosPv +
-      extra +
-      '<g id="mnCvHover"></g>' +
-      '</svg>';
-    $('#mnCurva').innerHTML = svg;
-    engancharTooltip(datos, campos, W, H, pl, iw);
-  }
-  function engancharTooltip(datos, campos, W, H, pl, iw){
-    var cont = $('#mnCurva');
-    var tip = $('#mnCvTip');
-    if (!tip){
-      tip = document.createElement('div');
-      tip.className = 'cv-tip';
-      tip.id = 'mnCvTip';
-      cont.appendChild(tip);
-    }
-    var svg = $('#mnCvSvg');
-    if (!svg) return;
-    var n = datos.length;
-    function idx(x){
-      if (n <= 1) return 0;
-      var i = Math.round((x - pl) / iw * (n-1));
-      return Math.max(0, Math.min(n-1, i));
-    }
-    svg.addEventListener('mousemove', function(ev){
-      var rect = svg.getBoundingClientRect();
-      var x = (ev.clientX - rect.left) * (W / rect.width);
-      var y = (ev.clientY - rect.top) * (H / rect.height);
-      var d = datos[idx(x)];
-      if (!d || !d.pt){ tip.style.display = 'none'; return; }
-      var pt = d.pt;
-      var html = '<div class="t">' + esc(d.time || d.lab) + '</div>';
-      campos.forEach(function(c){
-        var v = pt[c.campo];
-        html += '<div class="r"><span class="n"><i style="background:'+esc(c.color)+'"></i>'+esc(c.nombre)+'</span><span class="v">'+fmtValor(v, c.unidad)+'</span></div>';
-      });
-      tip.innerHTML = html;
-      tip.style.display = 'block';
-      var cw = cont.clientWidth;
-      var tx = ev.clientX - rect.left + 14;
-      if (tx + 220 > cw) tx = ev.clientX - rect.left - 224;
-      var ty = ev.clientY - rect.top - 8;
-      if (ty < 0) ty = 0;
-      tip.style.left = tx + 'px';
-      tip.style.top = ty + 'px';
-    });
-    svg.addEventListener('mouseleave', function(){ tip.style.display = 'none'; });
+    miChart.setOption(opcion, true);
+    setTimeout(function(){ if (miChart) miChart.resize(); }, 30);
   }
 
   // ---- escena isométrica 2.5D ----
@@ -847,6 +772,8 @@
       else toast(d.error || 'No se pudo vincular');
     }).catch(function(){ toast('Error al vincular'); });
   });
+
+  window.addEventListener('resize', function(){ if (miChart) miChart.resize(); });
 
   fetchLista();
   timerLista = setInterval(fetchLista, 10000);
