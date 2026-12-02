@@ -2,16 +2,45 @@
 {% block titulo %}Monitoreo · Enpower Solar{% endblock %}
 {% block estilos %}<style>
   [hidden]{display:none!important}
-  .mn-wrap{max-width:1500px;margin:0 auto;padding:18px 22px 22px;display:grid;gap:14px}
-  .mn-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
+  /* ===== layout estilo Monitoreo Solar: columna única 1320px, gap 20px ===== */
+  .mn-wrap{max-width:1320px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:20px}
+  .mn-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0;border:0;background:none;border-radius:0}
   .mn-head h1{margin:0;font-size:20px}
   .mn-head h1 span{color:var(--accent)}
-  .mn-head .mn-meta{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}
+  .mn-head .mn-meta{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px}
   .mn-dot{width:9px;height:9px;border-radius:50%;background:var(--ok);display:inline-block;animation:mn-pulso 1.6s ease-in-out infinite}
   .mn-dot.off{background:var(--bad);animation:none}
   @keyframes mn-pulso{0%,100%{opacity:1}50%{opacity:.35}}
-  .mn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
-  .mn-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;cursor:pointer;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease;position:relative}
+  /* cabecera de planta: tarjeta con cabecera + franjas a todo el ancho */
+  .mn-dhead{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+  .mn-dhead .mn-dtop{padding:20px 24px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px}
+  .mn-dhead h2{margin:0;font-size:19px}
+  .mn-dhead .mn-acciones{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .mn-dhead .mn-franja{border-top:1px solid var(--line);background:var(--card2);padding:14px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+  .mn-dhead .mn-franja .mn-chip{flex:0 0 auto}
+  .mn-volver{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);cursor:pointer;font:inherit;font-size:13px;font-weight:600;align-self:flex-start}
+  .mn-volver:hover{background:var(--hover)}
+  .mn-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);cursor:pointer;font:inherit;font-size:13px;font-weight:600}
+  .mn-btn:hover{background:var(--hover)}
+  .mn-btn.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+  .mn-btn.pri:hover{filter:brightness(1.08)}
+  .mn-chip{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--card2);color:var(--txt);border:1px solid var(--line)}
+  .mn-chip.modo{background:var(--info-bg);color:var(--info)}
+  .mn-chip.sistema{background:var(--ok-bg);color:var(--ok)}
+  .mn-chip.off{background:var(--bad-bg);color:var(--bad)}
+  .mn-periodos{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card2);flex-wrap:wrap}
+  .mn-periodos button{flex:0 0 auto;min-width:64px;padding:6px 12px;border-radius:8px;border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
+  .mn-periodos button.activo{background:var(--accent);color:var(--on-accent)}
+  /* 2 columnas: flujo 999 / lateral 400 */
+  .mn-cols{display:flex;flex-wrap:wrap;gap:20px;align-items:stretch}
+  .mn-col-flow{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px}
+  .mn-col-side{flex:1 1 400px;min-width:0;display:flex;flex-direction:column;gap:20px}
+  .mn-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;padding:22px 24px;display:flex;flex-direction:column;gap:18px}
+  .mn-panel > h4{margin:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
+  .mn-panel .mn-body{padding:0}
+  /* lista de plantas */
+  .mn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
+  .mn-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;cursor:pointer;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease;position:relative}
   .mn-card:hover{transform:translateY(-2px);border-color:var(--focus);box-shadow:0 6px 18px -8px var(--backdrop)}
   .mn-card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
   .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px}
@@ -23,27 +52,6 @@
   .mn-kpi .k small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
   .mn-fila{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
   /* detalle */
-  .mn-detalle{display:grid;gap:14px}
-  .mn-volver{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);cursor:pointer;font:inherit;font-size:13px;font-weight:600}
-  .mn-volver:hover{background:var(--hover)}
-  .mn-dhead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card)}
-  .mn-dhead h2{margin:0;font-size:19px}
-  .mn-dhead .mn-acciones{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-  .mn-btn{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--txt);cursor:pointer;font:inherit;font-size:13px;font-weight:600}
-  .mn-btn:hover{background:var(--hover)}
-  .mn-btn.pri{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-  .mn-btn.pri:hover{filter:brightness(1.08)}
-  .mn-chip{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--card2);color:var(--txt);border:1px solid var(--line)}
-  .mn-chip.modo{background:var(--info-bg);color:var(--info)}
-  .mn-chip.sistema{background:var(--ok-bg);color:var(--ok)}
-  .mn-chip.off{background:var(--bad-bg);color:var(--bad)}
-  .mn-periodos{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
-  .mn-periodos button{flex:1;min-width:52px;padding:7px 4px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
-  .mn-periodos button.activo{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-  .mn-cols{display:grid;grid-template-columns:minmax(340px,1.15fr) minmax(280px,.85fr);gap:14px}
-  .mn-panel{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
-  .mn-panel > h4{margin:0;padding:12px 16px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);border-bottom:1px solid var(--line)}
-  .mn-panel .mn-body{padding:14px 16px}
   /* escena SCADA de flujo (tarjetas + líneas direccionales) */
   .mn-scene{width:100%;height:auto;display:block;color:var(--txt)}
   .sc-flow{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:8 7}
@@ -52,12 +60,12 @@
   .sc-flowbg{fill:none;stroke-linecap:round;opacity:.15}
   @keyframes mn-flujo{to{stroke-dashoffset:-15}}
   @keyframes mn-flujo-rev{to{stroke-dashoffset:15}}
-  /* kpis grandes en vivo */
-  .mn-live{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-  .mn-live .k{background:var(--card2);border-radius:14px;padding:12px 14px}
-  .mn-live .k b{display:block;font-family:'Genos',monospace;font-size:27px;font-weight:600;color:var(--txt);line-height:1}
-  .mn-live .k small{color:var(--muted);font-size:11.5px}
-  .mn-live .k i{font-style:normal;font-size:13px;margin-left:3px;color:var(--muted)}
+  /* kpis grandes en vivo (franja de cabecera) */
+  .mn-live{display:flex;flex-wrap:wrap;gap:16px}
+  .mn-live .k{flex:1 1 200px;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+  .mn-live .k b{display:block;font-family:'Genos',monospace;font-size:26px;font-weight:600;color:var(--txt);line-height:1}
+  .mn-live .k small{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
+  .mn-live .k i{font-style:normal;font-size:13px;margin-left:4px;color:var(--muted);text-transform:none;letter-spacing:0}
   .mn-tabla{width:100%;border-collapse:collapse;font-size:13px}
   .mn-tabla th,.mn-tabla td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
   .mn-tabla th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
@@ -103,8 +111,8 @@
   .mn-ring .p{fill:none;stroke:var(--accent2,#E8A33D);stroke-width:9;stroke-linecap:round;stroke-dasharray:276.46;stroke-dashoffset:276.46;transition:stroke-dashoffset 1s ease}
   .mn-ring b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:26px}
   .mn-ring b i{font-size:13px;margin-left:1px}
-  @media (max-width:900px){.mn-cols{grid-template-columns:1fr}.mn-g6{grid-template-columns:1fr 1fr}}
-  @media (max-width:600px){.mn-wrap{padding:12px}.mn-g6,.mn-g3{grid-template-columns:1fr}.mn-periodos{display:grid;grid-template-columns:repeat(5,1fr);width:100%}.mn-periodos button{min-width:0}.mn-galaxia{padding:12px}}
+  @media (max-width:900px){.mn-g6{grid-template-columns:1fr 1fr}.mn-col-flow,.mn-col-side{flex:1 1 100%}}
+  @media (max-width:600px){.mn-wrap{padding:16px}.mn-g6,.mn-g3{grid-template-columns:1fr}.mn-periodos{width:100%}.mn-periodos button{flex:1 1 auto;min-width:0}.mn-galaxia{padding:16px}.mn-panel{padding:16px}.mn-live .k{flex:1 1 100%}}
 </style>{% endblock %}
 
 {% block contenido %}
@@ -123,29 +131,32 @@
   </div>
 
   <!-- vista detalle -->
-  <div id="mnDetalle" class="mn-detalle" hidden>
+  <div id="mnDetalle" hidden style="display:flex;flex-direction:column;gap:20px">
     <button class="mn-volver" id="mnVolver"><i class="bi bi-arrow-left"></i> Volver a las plantas</button>
     <div class="mn-dhead">
-      <h2 id="mnNombre"></h2>
-      <div id="mnVinculo"></div>
-      <span id="mnModo" class="mn-chip modo" hidden></span>
-      <span id="mnSistema" class="mn-chip sistema" hidden></span>
-      <span id="mnEstadoChip" class="mn-chip" hidden></span>
-      <div class="mn-acciones">
-        <button class="mn-btn" id="mnGeo"><i class="bi bi-geo-alt"></i> <span id="mnGeoTxt">Ubicación</span></button>
-        <button class="mn-btn" id="mnVincularBtn" hidden><i class="bi bi-link-45deg"></i> Vincular contrato</button>
+      <div class="mn-dtop">
+        <h2 id="mnNombre"></h2>
+        <div class="mn-acciones">
+          <div id="mnVinculo"></div>
+          <span id="mnModo" class="mn-chip modo" hidden></span>
+          <span id="mnSistema" class="mn-chip sistema" hidden></span>
+          <span id="mnEstadoChip" class="mn-chip" hidden></span>
+          <button class="mn-btn" id="mnGeo"><i class="bi bi-geo-alt"></i> <span id="mnGeoTxt">Ubicación</span></button>
+          <button class="mn-btn" id="mnVincularBtn" hidden><i class="bi bi-link-45deg"></i> Vincular contrato</button>
+        </div>
       </div>
+      <div class="mn-franja" id="mnLive"></div>
     </div>
 
     <div class="mn-cols">
-      <div class="mn-panel">
-        <h4>Flujo de energía (en vivo)</h4>
-        <div class="mn-body"><svg id="mnFlujoSvg" class="mn-scene" viewBox="0 0 860 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flujo de energía 2D"></svg></div>
-        <h4>Potencia en vivo</h4>
-        <div class="mn-body"><div class="mn-live" id="mnLive"></div></div>
+      <div class="mn-col-flow">
+        <div class="mn-panel">
+          <h4>Flujo de energía (en vivo)</h4>
+          <div class="mn-body"><svg id="mnFlujoSvg" class="mn-scene" viewBox="0 0 860 560" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Flujo de energía 2D"></svg></div>
+        </div>
       </div>
 
-      <div style="display:grid;gap:14px;align-content:start">
+      <div class="mn-col-side">
         <div class="mn-panel">
           <h4>Alarmas</h4>
           <div class="mn-body"><div id="mnAlarmas"></div></div>
