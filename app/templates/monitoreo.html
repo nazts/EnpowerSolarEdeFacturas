@@ -543,12 +543,13 @@
       var col = (meta && meta.color) ? meta.color : '#888';
       var data = datos.map(function(d){ return d.valores[c]; });
       var s = {
-        name: nombre, type: 'line', data: data, smooth: true,
-        symbol: data.length < 20 ? 'circle' : 'none',
-        symbolSize: 6,
+        name: nombre, type: 'line', data: data, smooth: false,
+        symbol: 'circle', showSymbol: true,
+        symbolSize: 7,
         lineStyle: { width: (c === 'pvPower') ? 2.5 : 1.6, color: col },
-        itemStyle: { color: col },
-        emphasis: { focus: 'series' }
+        itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
+        emphasis: { focus: 'series' },
+        connectNulls: false
       };
       if (c === 'pvPower'){
         s.areaStyle = { color: col, opacity: 0.16 };

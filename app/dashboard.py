@@ -2466,10 +2466,10 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today")
         campos = [
             {"campo": "loadPower", "nombre": "Load Power", "unidad": "kW", "color": "#2F9E44"},
             {"campo": "epsLoadPower", "nombre": "EPS Load Power", "unidad": "kW", "color": "#3E7CB1"},
-            {"campo": "externalLoadPower", "nombre": "External Load Power", "unidad": "kW", "color": "#F59E0B"},
+            {"campo": "externalLoadPower", "nombre": "External Load Power", "unidad": "kW", "color": "#8B5CF6"},
             {"campo": "pvPower", "nombre": "PV Power", "unidad": "kW", "color": "#E8A33D"},
-            {"campo": "gridPower", "nombre": "Grid Power", "unidad": "kW", "color": "#D4788C"},
-            {"campo": "batteryPower", "nombre": "Battery Power", "unidad": "kW", "color": "#E0569E"},
+            {"campo": "gridPower", "nombre": "Grid Power", "unidad": "kW", "color": "#C0392B"},
+            {"campo": "batteryPower", "nombre": "Battery Power", "unidad": "kW", "color": "#06B6D4"},
             {"campo": "batteryVoltage", "nombre": "Battery Voltage", "unidad": "V", "color": "#8B5E3C"},
             {"campo": "batteryCurrent", "nombre": "Battery Current", "unidad": "A", "color": "#6B7D3F"},
             {"campo": "soc", "nombre": "SOC", "unidad": "%", "color": "#7CCB5E"},
