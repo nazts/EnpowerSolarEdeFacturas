@@ -2484,8 +2484,12 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
             elif periodo == "month":
                 serie_salida = _noor_bloques(hoy.replace(day=1), hoy)
             elif periodo == "year":
-                # año completo = demasiados bloques; se devuelve el mes en curso
-                serie_salida = _noor_bloques(hoy.replace(day=1), hoy)
+                # año completo: un bloque por mes (la API topa en ~7 días/llamada)
+                for n in range(1, hoy.month + 1):
+                    ini_mes = hoy.replace(month=n, day=1)
+                    sig = (hoy.replace(month=n, day=28) + timedelta(days=4)).replace(day=1)
+                    fin_mes = min(sig - timedelta(days=1), hoy)
+                    serie_salida.extend(_noor_bloques(ini_mes, fin_mes))
             else:
                 serie_salida = _noor_bloques(hoy, hoy)
 

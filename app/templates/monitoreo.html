@@ -486,6 +486,8 @@
     }).catch(function(){ if (id === plantaActual && p === periodoActual) curvaMsg('No se pudo cargar la curva de producción.'); });
   }
   var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower'];
+  // ejes secundarios: no se pueden mezclar V/A/% con kW en un solo eje
+  var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent'];
   var curvaDatos = null;
   function dos(n){ return (n < 10 ? '0' : '') + n; }
   function etiqueta(k, p){
@@ -496,7 +498,8 @@
   function clavesPeriodo(p){
     var now = new Date(), out = [];
     if (p === 'today'){
-      for (var h = 0; h < 24; h++) out.push(dos(h));
+      // los 288 slots de 5 min: cubre TODAS las horas, incluso sin dato
+      for (var m = 0; m < 288; m++) out.push(dos(Math.floor(m*5/60)) + ':' + dos((m*5) % 60));
     } else if (p === 'week'){
       for (var d = 6; d >= 0; d--){
         var dt = new Date(now.getTime()); dt.setDate(now.getDate() - d);
@@ -516,18 +519,18 @@
     serie.forEach(function(pt){
       var t = String(pt.time || ''); if (t.length < 10) return;
       var k;
-      if (p === 'today') k = t.slice(11, 13);
-      else if (p === 'year') k = t.slice(0, 7);
-      else k = t.slice(0, 10);
+      if (p === 'today') k = t.slice(11, 16);            // HH:MM cada 5 min
+      else if (p === 'year') k = t.slice(0, 7);          // YYYY-MM
+      else k = t.slice(0, 10);                           // YYYY-MM-DD
       (grupos[k] = grupos[k] || { pts: [] }).pts.push(pt);
     });
     // eje con el periodo COMPLETO: los huecos van en null y ECharts no los dibuja
     return clavesPeriodo(p).map(function(k){
       var g = grupos[k] || { pts: [] };
       var valores = {};
-      CAMPOS_POTENCIA.forEach(function(c){
+      CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).forEach(function(c){
         var sum = 0, n = 0;
-        g.pts.forEach(function(pt){ if (pt[c] != null){ sum += Number(pt[c]); n++; } });
+        g.pts.forEach(function(pt){ if (pt[c] != null && !isNaN(pt[c])){ sum += Number(pt[c]); n++; } });
         valores[c] = n ? sum/n : null;
       });
       return { k: k, lab: etiqueta(k, p), time: g.pts.length ? g.pts[g.pts.length-1].time : null, valores: valores, pt: g.pts.length ? g.pts[g.pts.length-1] : null };
@@ -553,26 +556,44 @@
     }
     var labels = datos.map(function(d){ return d.lab; });
     var series = [];
+    function metaDe(c){
+      var m = null;
+      (campos || []).forEach(function(x){ if (x.campo === c) m = x; });
+      return m || { campo: c, nombre: c, unidad: '', color: '#888' };
+    }
     CAMPOS_POTENCIA.forEach(function(c){
-      var meta = null;
-      (campos || []).forEach(function(x){ if (x.campo === c) meta = x; });
-      var nombre = (meta && meta.nombre) ? meta.nombre : c;
-      var col = (meta && meta.color) ? meta.color : '#888';
+      var meta = metaDe(c);
+      var col = meta.color;
       var data = datos.map(function(d){ return d.valores[c]; });
       var s = {
-        name: nombre, type: 'line', data: data, smooth: false,
+        name: meta.nombre, type: 'line', data: data, smooth: false,
         symbol: 'circle', showSymbol: true,
-        symbolSize: 7,
+        symbolSize: (p === 'today') ? 4 : 7,
         lineStyle: { width: (c === 'pvPower') ? 2.5 : 1.6, color: col },
         itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
         emphasis: { focus: 'series' },
-        connectNulls: false
+        connectNulls: false,
+        yAxisIndex: 0
       };
       if (c === 'pvPower'){
         s.areaStyle = { color: col, opacity: 0.16 };
         s.z = 2;
       }
       series.push(s);
+    });
+    CAMPOS_SECUNDARIOS.forEach(function(c){
+      var meta = metaDe(c);
+      var col = meta.color;
+      var data = datos.map(function(d){ return d.valores[c]; });
+      series.push({
+        name: meta.nombre, type: 'line', data: data, smooth: false,
+        symbol: 'circle', showSymbol: true, symbolSize: (p === 'today') ? 3 : 5,
+        lineStyle: { width: 1.2, color: col, type: 'dashed' },
+        itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
+        emphasis: { focus: 'series' },
+        connectNulls: false,
+        yAxisIndex: 1
+      });
     });
     var opcion = {
       animationDuration: 400,
@@ -599,18 +620,29 @@
           return html;
         }
       },
-      grid: { left: 46, right: 14, top: 24, bottom: 30 },
+      grid: { left: 46, right: 52, top: 24, bottom: 30 },
       xAxis: {
         type: 'category', data: labels, boundaryGap: false,
         axisLine: { lineStyle: { color: TEMA.linea } },
         axisTick: { show: false },
-        axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+        axisLabel: {
+          color: TEMA.suave, fontSize: 10.5,
+          interval: p === 'today' ? 23 : (p === 'month' ? 3 : 'auto')
+        }
       },
-      yAxis: {
-        type: 'value', splitNumber: 4,
-        splitLine: { lineStyle: { color: TEMA.linea, opacity: 0.6 } },
-        axisLabel: { color: TEMA.suave, fontSize: 10.5 }
-      },
+      yAxis: [
+        {
+          type: 'value', splitNumber: 4, name: 'kW', nameTextStyle: { color: TEMA.suave, fontSize: 10 },
+          splitLine: { lineStyle: { color: TEMA.linea, opacity: 0.6 } },
+          axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+        },
+        {
+          type: 'value', splitNumber: 4, name: 'V · A · %', nameTextStyle: { color: TEMA.suave, fontSize: 10 },
+          splitLine: { show: false },
+          axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+        }
+      ],
+      dataZoom: p === 'month' ? [{ type: 'inside' }] : [],
       series: series
     };
     if (!miChart){
