@@ -2405,79 +2405,124 @@ def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today
 
 
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
-def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today") -> JSONResponse:
-    """Serie temporal de potencia (producción/consumo/red/batería) del historial guardado."""
+def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
+                        fuente: str = "noor") -> JSONResponse:
+    """Serie temporal de potencia (producción/consumo/red/batería).
+
+    Fuente `noor` (por defecto): histórico real cada 5 min desde la nube
+    (`data/chart/getChartData` con type=1001, 288 puntos/día).
+    Fuente `local`: snapshots propios guardados en `historial_local.db`.
+    """
     requiere_modulo(request, "monitoreo")
     try:
         from . import noor
         disp = _noor_dispositivos(plant_id)
         serial = ""
+        # elegir el INVERSOR (Mgrn), no un medidor/EV, que no tienen getMgrnRunInfo
         for d in disp:
-            serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-            if serial:
+            sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+            if sn and str(sn).upper().startswith("WK"):
+                serial = sn
                 break
         if not serial:
+            for d in disp:
+                serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+                if serial:
+                    break
+        if not serial:
             return JSONResponse({"serie": [], "campos": []})
-        
-        # calcular rango de fechas según periodo
+
+        # IDs de los 11 parámetros de la app (type=1001)
+        CAMPOS_NOOR = [
+            ("pvPower", "pvPower", 111915, "PV Power", "kW", "#E8A33D"),
+            ("loadPower", "allLoadPower", 112870, "Load Power", "kW", "#2F9E44"),
+            ("epsLoadPower", "loadPower", 111910, "EPS Load Power", "kW", "#3E7CB1"),
+            ("externalLoadPower", "totalExternalLoadPower", 111945, "External Load Power", "kW", "#8B5CF6"),
+            ("gridPower", "gridPower", 111929, "Grid Power", "kW", "#C0392B"),
+            ("batteryPower", "batPower", 111934, "Battery Power", "kW", "#06B6D4"),
+            ("batteryVoltage", "batVoltage", 111935, "Battery Voltage", "V", "#8B5E3C"),
+            ("batteryCurrent", "batCurrent", 111936, "Battery Current", "A", "#6B7D3F"),
+            ("soc", "batSoc", 111937, "SOC", "%", "#7CCB5E"),
+            ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Request Charge Current", "A", "#1E4E8C"),
+            ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Request DisCharge Current", "A", "#E8C33D"),
+        ]
+
         hoy = datetime.now()
-        if periodo == "week":
-            ini = hoy - timedelta(days=6)
-            ini_str = f"{ini:%Y-%m-%d} 00:00:00"
-        elif periodo == "month":
-            ini = hoy.replace(day=1)
-            ini_str = f"{ini:%Y-%m-%d} 00:00:00"
-        elif periodo == "year":
-            ini = hoy.replace(month=1, day=1)
-            ini_str = f"{ini:%Y-%m-%d} 00:00:00"
-        else:
-            # today → día calendario actual
-            ini_str = f"{hoy:%Y-%m-%d} 00:00:00"
-        fin_str = f"{hoy:%Y-%m-%d} 23:59:59"
 
-        # leer historial guardado (SQLite local rápido + fallback Postgres)
-        filas = _historial_planta(serial, ini_str, fin_str)
-        
-        # formatear como serie: potencias en kW, resto en unidades propias
-        def kw(v):
-            return round(v / 1000, 3) if v is not None else None
+        def _rango(desde: datetime, hasta: datetime):
+            return (f"{desde:%Y-%m-%d} 00:00:00", f"{hasta:%Y-%m-%d} 23:59:59")
 
-        serie = [
-            {
-                "time": f["timestamp"],
-                "loadPower": kw(f["carga_w"]),
-                "epsLoadPower": kw(f["eps_w"]),
-                "externalLoadPower": kw(f["external_w"]),
-                "pvPower": kw(f["pv_w"]),
-                "gridPower": kw(f["red_w"]),
-                "batteryPower": kw(f["bateria_w"]),
-                "batteryVoltage": f["bat_voltage"],
-                "batteryCurrent": f["bat_current"],
-                "soc": f["soc"],
-                "requestChargeCurrent": f["charge_current"],
-                "requestDisChargeCurrent": f["discharge_current"],
-                # compatibilidad con el frontend anterior
-                "pvEnergyGenerated": f["pv_w"],
-                "loadConsumption": f["carga_w"],
-            }
-            for f in filas
-        ]
+        # Noor: máximo ~7 días por llamada → partir en bloques
+        def _noor_bloques(desde: datetime, hasta: datetime) -> list[dict]:
+            ids = [c[2] for c in CAMPOS_NOOR]
+            salida: list[dict] = []
+            ini = desde
+            while ini.date() <= hasta.date():
+                fin_bloque = min(ini + timedelta(days=6), hasta)
+                try:
+                    puntos = noor.chart_datos(serial, 1001, ids, *_rango(ini, fin_bloque))
+                except Exception:  # noqa: BLE001 - un bloque caído no tira todo
+                    puntos = []
+                for p in puntos:
+                    if not any(p.get(c[1]) is not None for c in CAMPOS_NOOR):
+                        continue  # punto hueco (horas futuras)
+                    fila = {"time": p.get("time")}
+                    for clave, campo_noor, _i, _n, _u, _c in CAMPOS_NOOR:
+                        v = p.get(campo_noor)
+                        try:
+                            fila[clave] = round(float(v), 3) if v is not None else None
+                        except (TypeError, ValueError):
+                            fila[clave] = None
+                    salida.append(fila)
+                ini = fin_bloque + timedelta(days=1)
+            return salida
 
-        campos = [
-            {"campo": "loadPower", "nombre": "Load Power", "unidad": "kW", "color": "#2F9E44"},
-            {"campo": "epsLoadPower", "nombre": "EPS Load Power", "unidad": "kW", "color": "#3E7CB1"},
-            {"campo": "externalLoadPower", "nombre": "External Load Power", "unidad": "kW", "color": "#8B5CF6"},
-            {"campo": "pvPower", "nombre": "PV Power", "unidad": "kW", "color": "#E8A33D"},
-            {"campo": "gridPower", "nombre": "Grid Power", "unidad": "kW", "color": "#C0392B"},
-            {"campo": "batteryPower", "nombre": "Battery Power", "unidad": "kW", "color": "#06B6D4"},
-            {"campo": "batteryVoltage", "nombre": "Battery Voltage", "unidad": "V", "color": "#8B5E3C"},
-            {"campo": "batteryCurrent", "nombre": "Battery Current", "unidad": "A", "color": "#6B7D3F"},
-            {"campo": "soc", "nombre": "SOC", "unidad": "%", "color": "#7CCB5E"},
-            {"campo": "requestChargeCurrent", "nombre": "Request Charge Current", "unidad": "A", "color": "#1E4E8C"},
-            {"campo": "requestDisChargeCurrent", "nombre": "Request DisCharge Current", "unidad": "A", "color": "#E8C33D"},
-        ]
+        serie_salida: list[dict] = []
+        if fuente != "local":
+            if periodo == "week":
+                serie_salida = _noor_bloques(hoy - timedelta(days=6), hoy)
+            elif periodo == "month":
+                serie_salida = _noor_bloques(hoy.replace(day=1), hoy)
+            elif periodo == "year":
+                # año completo = demasiados bloques; se devuelve el mes en curso
+                serie_salida = _noor_bloques(hoy.replace(day=1), hoy)
+            else:
+                serie_salida = _noor_bloques(hoy, hoy)
 
-        return JSONResponse({"serie": serie, "campos": campos})
+        # Si Noor no trajo nada, caer al historial propio
+        if not serie_salida:
+            if periodo == "week":
+                ini = hoy - timedelta(days=6)
+            elif periodo in ("month", "year"):
+                ini = hoy.replace(day=1)
+            else:
+                ini = hoy
+            filas = _historial_planta(serial, *_rango(ini, hoy))
+
+            def kw(v):
+                return round(v / 1000, 3) if v is not None else None
+
+            serie_salida = [
+                {
+                    "time": f["timestamp"],
+                    "loadPower": kw(f["carga_w"]),
+                    "epsLoadPower": kw(f["eps_w"]),
+                    "externalLoadPower": kw(f["external_w"]),
+                    "pvPower": kw(f["pv_w"]),
+                    "gridPower": kw(f["red_w"]),
+                    "batteryPower": kw(f["bateria_w"]),
+                    "batteryVoltage": f["bat_voltage"],
+                    "batteryCurrent": f["bat_current"],
+                    "soc": f["soc"],
+                    "requestChargeCurrent": f["charge_current"],
+                    "requestDisChargeCurrent": f["discharge_current"],
+                }
+                for f in filas
+            ]
+
+        campos = [{"campo": c[0], "nombre": c[3], "unidad": c[4], "color": c[5]}
+                  for c in CAMPOS_NOOR]
+        return JSONResponse({"serie": serie_salida, "campos": campos, "serial": serial})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": str(exc)}, status_code=502)
 
