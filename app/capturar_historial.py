@@ -73,40 +73,94 @@ def _guardar_remoto(serial: str, timestamp: str, snap: dict) -> bool:
         return False
 
 
-def capturar_todas() -> None:
-    """Captura snapshots de todas las plantas Noor activas y los guarda."""
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+def _seriales_plantas() -> list[dict]:
+    """[{serial_number, alias, dtc}] de TODAS las plantas Noor, con caché 1 h.
 
-    # obtener plantas activas (de la remota; si falla, del SQLite local)
-    plantas_registradas = []
+    No depende de la tabla `plantas_noor`: descubre las plantas directo de la
+    nube (`homePlantPage` + `getDeviceList`), así captura las ~52 plantas aunque
+    aún no estén registradas/vinculadas en el panel.
+    """
+    from . import cache_noor
+    clave = "seriales_plantas_v1"
+    val = cache_noor.get(clave, 3600)  # 1 hora: el árbol de dispositivos casi no cambia
+    if val is not None:
+        return val
+    plantas = noor.lista_plantas()
+    salida = []
+    for p in plantas:
+        pid = p.get("id")
+        if pid is None:
+            continue
+        try:
+            disp = noor.dispositivos_planta(pid)
+        except Exception:  # noqa: BLE001 — una planta sin respuesta no frena el resto
+            continue
+        serial = dtc = ""
+        for d in disp:
+            serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+            dtc = d.get("dtc") or ""
+            if serial:
+                break
+        if serial:
+            salida.append({
+                "serial_number": serial,
+                "alias": p.get("plantName") or serial,
+                "dtc": dtc,
+            })
+    cache_noor.set(clave, salida)
+    return salida
+
+
+def _sincronizar_planta(serial: str, alias: str, dtc) -> None:
+    """Registra el serial en plantas_noor (para mapeo/vinculación), sin tocar activo."""
     try:
         with db.sesion() as conn:
-            plantas_registradas = conn.execute(
-                "SELECT serial_number, alias FROM plantas_noor WHERE activo = 1"
-            ).fetchall()
-    except Exception:  # noqa: BLE001 — la remota no responde, usamos el local
-        try:
-            con = sqlite3.connect(str(LOCAL_DB))
-            plantas_registradas = con.execute(
-                "SELECT DISTINCT serial_number AS serial_number, "
-                "serial_number AS alias FROM historial_potencia"
-            ).fetchall()
-            con.close()
-        except Exception:  # noqa: BLE001
-            plantas_registradas = []
+            conn.execute(
+                """INSERT INTO plantas_noor (serial_number, alias, dtc, activo)
+                   VALUES (?, ?, ?, 1)
+                   ON CONFLICT(serial_number) DO UPDATE
+                     SET alias = excluded.alias,
+                         dtc = excluded.dtc,
+                         updated_at = CURRENT_TIMESTAMP""",
+                (serial, alias, dtc),
+            )
+            conn.commit()
+    except Exception:  # noqa: BLE001 — el mapeo no es crítico para guardar el historial
+        pass
 
-    if not plantas_registradas:
-        print(f"{timestamp} | Sin plantas registradas (usar el panel de monitoreo primero)")
+
+def capturar_todas() -> None:
+    """Captura snapshots de TODAS las plantas Noor activas y los guarda."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    plantas = []
+    try:
+        plantas = _seriales_plantas()
+    except Exception as exc:  # noqa: BLE001 — nube caída: fallback a plantas ya conocidas
+        print(f"(listado nube) {exc}; usando plantas_noor local")
+        try:
+            with db.sesion() as conn:
+                plantas = conn.execute(
+                    "SELECT serial_number, alias, dtc FROM plantas_noor WHERE activo = 1"
+                ).fetchall()
+        except Exception:  # noqa: BLE001
+            plantas = []
+
+    if not plantas:
+        print(f"{timestamp} | Sin plantas (ni nube ni plantas_noor)")
         return
 
     capturados = 0
     errores = 0
-    for p in plantas_registradas:
+    for p in plantas:
         serial = p["serial_number"]
+        alias = p.get("alias") or serial
+        dtc = p.get("dtc")
         try:
             snap = noor.capturar_snapshot(serial)
             _guardar_local(serial, timestamp, snap)
             _guardar_remoto(serial, timestamp, snap)
+            _sincronizar_planta(serial, alias, dtc)
             capturados += 1
         except Exception as exc:  # noqa: BLE001
             print(f"Error {serial}: {exc}")

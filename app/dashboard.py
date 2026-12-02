@@ -2161,6 +2161,64 @@ def _noor_home(plant_id: int) -> dict:
     return val
 
 
+def _noor_dispositivos(plant_id: int) -> list[dict]:
+    """Dispositivos de una planta (caché persistente 5 min)."""
+    from . import cache_noor, noor
+    clave = f"dispositivos_{plant_id}"
+    val = cache_noor.get(clave, 300)
+    if val is not None:
+        return val
+    val = noor.dispositivos_planta(plant_id)
+    cache_noor.set(clave, val)
+    return val
+
+
+def _noor_alarmas(plant_id: int) -> list[dict]:
+    """Alarmas de una planta (caché persistente 5 min)."""
+    from . import cache_noor, noor
+    clave = f"alarmas_{plant_id}"
+    val = cache_noor.get(clave, 300)
+    if val is not None:
+        return val
+    val = noor.alarmas_planta(plant_id)
+    cache_noor.set(clave, val)
+    return val
+
+
+def _noor_firmware(plant_id: int, sn: str) -> list[dict]:
+    """Logs de firmware de un equipo (caché persistente 5 min)."""
+    from . import cache_noor, noor
+    clave = f"firmware_{plant_id}_{sn}"
+    val = cache_noor.get(clave, 300)
+    if val is not None:
+        return val
+    val = noor.logs_firmware(plant_id, sn)[:3]
+    cache_noor.set(clave, val)
+    return val
+
+
+def _historial_planta(serial: str, inicio: str, fin: str):
+    """Historial de potencia: SQLite local (rápido, la captura lo guarda SIEMPRE)
+    con fallback a Postgres (espejo compartido)."""
+    import sqlite3
+    from pathlib import Path
+    local = Path(__file__).resolve().parent.parent / "data" / "historial_local.db"
+    try:
+        con = sqlite3.connect(str(local))
+        con.row_factory = sqlite3.Row
+        filas = db.historial_planta(con, serial, inicio, fin)
+        con.close()
+        if filas:
+            return filas
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        with db.sesion() as conn:
+            return db.historial_planta(conn, serial, inicio, fin)
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _vinculos(conn) -> dict:
     """{noor_plant_id: (nic, nombre)} para saber qué plantas ya están vinculadas."""
     filas = conn.execute(
@@ -2240,7 +2298,7 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
         pinfo = next((p for p in _noor_plantas() if p.get("id") == plant_id), {})
         nombre = pinfo.get("plantName") or f"Planta {plant_id}"
         e = _noor_energia(plant_id)
-        disp = noor.dispositivos_planta(plant_id)
+        disp = _noor_dispositivos(plant_id)
         serial = ""
         for d in disp:
             serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
@@ -2253,14 +2311,14 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "estado": "activa" if a.get("state") == 1 else "recuperada",
             "abierta": a.get("openTime"),
             "cerrada": a.get("closeTime"),
-        } for a in noor.alarmas_planta(plant_id)]
+        } for a in _noor_alarmas(plant_id)]
         firmware = []
         for d in disp[:4]:
             sn = d.get("deviceSn") or d.get("dataLoggerSn")
             if not sn:
                 continue
             try:
-                firmware += noor.logs_firmware(plant_id, sn)[:3]
+                firmware += _noor_firmware(plant_id, sn)
             except Exception:  # noqa: BLE001
                 pass
         return JSONResponse({
@@ -2306,7 +2364,7 @@ def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today
     requiere_modulo(request, "monitoreo")
     try:
         from . import noor
-        disp = noor.dispositivos_planta(plant_id)
+        disp = _noor_dispositivos(plant_id)
         serial = ""
         for d in disp:
             serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
@@ -2352,7 +2410,7 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today")
     requiere_modulo(request, "monitoreo")
     try:
         from . import noor
-        disp = noor.dispositivos_planta(plant_id)
+        disp = _noor_dispositivos(plant_id)
         serial = ""
         for d in disp:
             serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
@@ -2377,9 +2435,8 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today")
             ini_str = f"{hoy:%Y-%m-%d} 00:00:00"
         fin_str = f"{hoy:%Y-%m-%d} 23:59:59"
 
-        # leer historial guardado de la BD local
-        with db.sesion() as conn:
-            filas = db.historial_planta(conn, serial, ini_str, fin_str)
+        # leer historial guardado (SQLite local rápido + fallback Postgres)
+        filas = _historial_planta(serial, ini_str, fin_str)
         
         # formatear como serie: potencias en kW, resto en unidades propias
         def kw(v):
