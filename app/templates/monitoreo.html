@@ -622,7 +622,8 @@
     return String(v) + (unidad ? ' ' + unidad : '');
   }
   function pintarCurva(serie, campos, p){
-    curvaDatos = { serie: serie, campos: campos, p: p };
+    var ocultosPrevios = (curvaDatos && curvaDatos.ocultos) || {};
+    curvaDatos = { serie: serie, campos: campos, p: p, ocultos: ocultosPrevios };
     pintarLeyenda(campos);
     var datos = agruparMulti(serie, p);
     var conDatos = datos.filter(function(d){ return d.pt != null; }).length;
@@ -637,6 +638,20 @@
       (campos || []).forEach(function(x){ if (x.campo === c) m = x; });
       return m || { campo: c, nombre: c, unidad: '', color: '#888' };
     }
+    var ocultos = (curvaDatos && curvaDatos.ocultos) || {};
+    // ---- un eje Y por unidad visible: así cada parámetro tiene su propia escala ----
+    var visibles = CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).filter(function(c){ return !ocultos[c]; });
+    var unidades = [];
+    visibles.forEach(function(c){
+      var u = (metaDe(c).unidad || '');
+      if (unidades.indexOf(u) < 0) unidades.push(u);
+    });
+    if (!unidades.length) unidades = ['kW'];
+    function ejeDe(c){
+      var u = metaDe(c).unidad || '';
+      var i = unidades.indexOf(u);
+      return i < 0 ? 0 : i;
+    }
     CAMPOS_POTENCIA.forEach(function(c){
       var meta = metaDe(c);
       var col = meta.color;
@@ -649,7 +664,7 @@
         itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
         emphasis: { focus: 'series' },
         connectNulls: false,
-        yAxisIndex: 0
+        yAxisIndex: ejeDe(c)
       };
       if (c === 'pvPower'){
         s.areaStyle = { color: col, opacity: 0.16 };
@@ -661,8 +676,6 @@
       var meta = metaDe(c);
       var col = meta.color;
       var data = datos.map(function(d){ return d.valores[c]; });
-      // eje 1 = voltios (batería), eje 2 = amperios y % (otra escala, si no se aplasta)
-      var eje = (c === 'batteryVoltage') ? 1 : 2;
       series.push({
         name: meta.nombre, type: 'line', data: data, smooth: false,
         symbol: 'circle', showSymbol: true, symbolSize: (p === 'today') ? 3 : 5,
@@ -670,11 +683,10 @@
         itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
         emphasis: { focus: 'series' },
         connectNulls: false,
-        yAxisIndex: eje
+        yAxisIndex: ejeDe(c)
       });
     });
     // respetar lo que el usuario haya apagado en la leyenda
-    var ocultos = (curvaDatos && curvaDatos.ocultos) || {};
     series.forEach(function(s){
       var meta = null;
       (campos || []).forEach(function(x){ if (x.nombre === s.name) meta = x; });
@@ -705,7 +717,6 @@
           return html;
         }
       },
-      grid: { left: 46, right: 100, top: 24, bottom: 30 },
       xAxis: {
         type: 'category', data: labels, boundaryGap: false,
         axisLine: { lineStyle: { color: TEMA.linea } },
@@ -716,28 +727,27 @@
           formatter: p === 'week' ? function(v){ return String(v).replace(' ', '\n'); } : null
         }
       },
-      yAxis: [
-        {
-          type: 'value', splitNumber: 4, name: 'kW',
-          nameTextStyle: { color: TEMA.suave, fontSize: 10 },
-          splitLine: { lineStyle: { color: TEMA.linea, opacity: 0.6 } },
-          axisLabel: { color: TEMA.suave, fontSize: 10.5 }
-        },
-        {
-          type: 'value', splitNumber: 4, name: 'V',
-          nameTextStyle: { color: TEMA.suave, fontSize: 10 },
-          position: 'right', offset: 0,
-          splitLine: { show: false },
-          axisLabel: { color: TEMA.suave, fontSize: 10.5 }
-        },
-        {
-          type: 'value', splitNumber: 4, name: 'A · %',
-          nameTextStyle: { color: TEMA.suave, fontSize: 10 },
-          position: 'right', offset: 46,
-          splitLine: { show: false },
-          axisLabel: { color: TEMA.suave, fontSize: 10.5 }
-        }
-      ],
+      yAxis: (function(){
+        // 1er eje (kW) a la izquierda; el resto a la derecha, desplazados para no solaparse
+        var ejes = unidades.map(function(u, i){
+          var izq = (i === 0);
+          var pos = 0;
+          if (!izq){
+            var j = i - 1;               // índice entre los ejes derechos
+            pos = -46 - (j * 44);        // pegados al borde, hacia adentro
+          }
+          return {
+            type: 'value', splitNumber: 4, name: u,
+            nameTextStyle: { color: TEMA.suave, fontSize: 10 },
+            position: izq ? 'left' : 'right',
+            offset: pos,
+            splitLine: { show: izq, lineStyle: { color: TEMA.linea, opacity: 0.6 } },
+            axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+          };
+        });
+        return ejes;
+      })(),
+      grid: { left: 52, right: 30 + (unidades.length - 1) * 44, top: 24, bottom: 30 },
       dataZoom: p === 'month' ? [{ type: 'inside' }] : [],
       series: series
     };
