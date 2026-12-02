@@ -66,6 +66,12 @@
   .mn-live .k b{display:block;font-family:'Genos',monospace;font-size:26px;font-weight:600;color:var(--txt);line-height:1}
   .mn-live .k small{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
   .mn-live .k i{font-style:normal;font-size:13px;margin-left:4px;color:var(--muted);text-transform:none;letter-spacing:0}
+  .mn-alarm-scroll{max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--card2)}
+  .mn-alarm-scroll::-webkit-scrollbar{width:9px}
+  .mn-alarm-scroll::-webkit-scrollbar-track{background:transparent}
+  .mn-alarm-scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px}
+  .mn-alarm-scroll::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+  .mn-alarm-scroll thead th{position:sticky;top:0;background:var(--card2);z-index:1;box-shadow:inset 0 -1px 0 var(--line)}
   .mn-tabla{width:100%;border-collapse:collapse;font-size:13px}
   .mn-tabla th,.mn-tabla td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
   .mn-tabla th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
@@ -853,12 +859,12 @@
   function pintarAlarmas(a){
     var el = $('#mnAlarmas');
     if (!a || !a.length){ el.innerHTML = '<div class="mn-vacio">Sin alarmas registradas.</div>'; return; }
-    el.innerHTML = '<table class="mn-tabla"><thead><tr><th>Alarma</th><th>Estado</th><th>Abierta</th></tr></thead><tbody>' +
+    el.innerHTML = '<div class="mn-alarm-scroll"><table class="mn-tabla"><thead><tr><th>Alarma</th><th>Estado</th><th>Abierta</th></tr></thead><tbody>' +
       a.slice(0,30).map(function(x){
         return '<tr><td>'+esc(x.descripcion)+'</td>' +
           '<td><span class="mn-est '+x.estado+'">'+(x.estado==='activa'?'Activa':'Recuperada')+'</span></td>' +
           '<td>'+esc(x.abierta || '—')+'</td></tr>';
-      }).join('') + '</tbody></table>';
+      }).join('') + '</tbody></table></div>';
   }
 
   function pintarEquipo(dis, fw){
