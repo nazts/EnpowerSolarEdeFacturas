@@ -94,6 +94,7 @@
   .mn-stars i{position:absolute;width:2px;height:2px;border-radius:50%;background:var(--accent2,#E8A33D);opacity:.15;animation:mn-twk 3s ease-in-out infinite}
   @keyframes mn-twk{0%,100%{opacity:.08;transform:scale(.8)}50%{opacity:.6;transform:scale(1.5)}}
   .mn-gtit{margin:0 0 12px;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
+  .mn-precarga{text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--accent2,var(--accent));font-weight:600;margin-left:8px;animation:mn-pulso 1.6s ease-in-out infinite}
   .mn-curva{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:4px 0 14px;height:320px;position:relative}
   .mn-curva .vacio{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:var(--muted);font-size:13px;z-index:2}
   .cv-leg{display:flex;gap:6px;font-size:11px;color:var(--muted);margin:-8px 0 12px 2px;flex-wrap:wrap}
@@ -181,7 +182,7 @@
 
     <section class="mn-galaxia" id="mnGalaxia">
       <div class="mn-stars" id="mnStars" aria-hidden="true"></div>
-      <h3 class="mn-gtit">Energía · galaxia solar</h3>
+      <h3 class="mn-gtit">Energía · galaxia solar <span id="mnPrecarga" class="mn-precarga"></span></h3>
       <div class="mn-periodos" id="mnPeriodos">
         <button data-p="today" class="activo">Hoy</button>
         <button data-p="week">Semana</button>
@@ -305,9 +306,46 @@
     fetchDetalle(true);
     if (timerDetalle) clearInterval(timerDetalle);
     timerDetalle = setInterval(function(){ fetchDetalle(false); }, 10000);
+    iniciarPrecarga(id);
+  }
+
+  // ---- precarga del historial del año en segundo plano ----
+  var precargaTimer = null;
+  function pararPrecarga(){
+    if (precargaTimer){ clearInterval(precargaTimer); precargaTimer = null; }
+  }
+  function pintarPrecarga(txt){
+    var el = $('#mnPrecarga');
+    if (el) el.textContent = txt || '';
+  }
+  function iniciarPrecarga(id){
+    pararPrecarga();
+    pintarPrecarga('');
+    fetch('/api/monitoreo/planta/'+id+'/precarga', { method: 'POST' })
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (id !== plantaActual) return;
+        if (d.completo){ pintarPrecarga(''); return; }
+        if (!d.ok){ pintarPrecarga(''); return; }
+        pintarPrecarga('Preparando historial…');
+        precargaTimer = setInterval(function(){
+          if (id !== plantaActual){ pararPrecarga(); return; }
+          fetch('/api/monitoreo/planta/'+id+'/precarga/progreso')
+            .then(function(r){ return r.json(); })
+            .then(function(p){
+              if (id !== plantaActual){ pararPrecarga(); return; }
+              if (p.estado === 'listo'){ pararPrecarga(); pintarPrecarga('Historial completo'); 
+                setTimeout(function(){ if (plantaActual === id) pintarPrecarga(''); }, 4000); return; }
+              if (p.estado && p.estado.indexOf('error') === 0){ pararPrecarga(); pintarPrecarga(''); return; }
+              var pct = p.total ? Math.round(100 * p.hechos / p.total) : 0;
+              pintarPrecarga('Preparando historial… ' + pct + '%');
+            }).catch(function(){ pararPrecarga(); pintarPrecarga(''); });
+        }, 2500);
+      }).catch(function(){ pintarPrecarga(''); });
   }
   function volver(){
     plantaActual = null;
+    pararPrecarga();
     if (timerDetalle){ clearInterval(timerDetalle); timerDetalle = null; }
     $('#mnDetalle').hidden = true;
     $('#mnLista').hidden = false;

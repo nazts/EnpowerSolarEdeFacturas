@@ -2404,6 +2404,122 @@ def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
+# ---- curva de potencia desde Noor (type=1001) ----
+CAMPOS_NOOR = [
+    ("pvPower", "pvPower", 111915, "PV Power", "kW", "#E8A33D"),
+    ("loadPower", "allLoadPower", 112870, "Load Power", "kW", "#2F9E44"),
+    ("epsLoadPower", "loadPower", 111910, "EPS Load Power", "kW", "#3E7CB1"),
+    ("externalLoadPower", "totalExternalLoadPower", 111945, "External Load Power", "kW", "#8B5CF6"),
+    ("gridPower", "gridPower", 111929, "Grid Power", "kW", "#C0392B"),
+    ("batteryPower", "batPower", 111934, "Battery Power", "kW", "#06B6D4"),
+    ("batteryVoltage", "batVoltage", 111935, "Battery Voltage", "V", "#8B5E3C"),
+    ("batteryCurrent", "batCurrent", 111936, "Battery Current", "A", "#6B7D3F"),
+    ("soc", "batSoc", 111937, "SOC", "%", "#7CCB5E"),
+    ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Request Charge Current", "A", "#1E4E8C"),
+    ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Request DisCharge Current", "A", "#E8C33D"),
+]
+# Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
+LIMITE_DIAS_NOOR = 10
+
+
+def _serial_inversor(plant_id: int) -> str:
+    """Serial del INVERSOR (Mgrn) de la planta; medidores/EV no sirven para la curva."""
+    disp = _noor_dispositivos(plant_id)
+    for d in disp:
+        sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+        if sn and str(sn).upper().startswith("WK"):
+            return sn
+    for d in disp:
+        sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+        if sn:
+            return sn
+    return ""
+
+
+def _clave_dia(serial: str, dia) -> str:
+    return f"chart1001:{serial}:{dia:%Y-%m-%d}"
+
+
+def _normalizar_punto(p: dict) -> dict:
+    fila = {"time": p.get("time")}
+    for clave, campo_noor, _i, _n, _u, _c in CAMPOS_NOOR:
+        v = p.get(campo_noor)
+        try:
+            fila[clave] = round(float(v), 3) if v is not None else None
+        except (TypeError, ValueError):
+            fila[clave] = None
+    return fila
+
+
+def _noor_rango(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
+    """Pide el rango en bloques de máximo 10 días (límite duro de la API)."""
+    from . import noor
+    ids = [c[2] for c in CAMPOS_NOOR]
+    salida: list[dict] = []
+    cursor = desde
+    while cursor.date() <= hasta.date():
+        fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS_NOOR - 1), hasta)
+        try:
+            puntos = noor.chart_datos(
+                serial, 1001, ids,
+                f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
+        except Exception:  # noqa: BLE001 - un bloque caído no tira todo
+            puntos = []
+        for p in puntos:
+            if any(p.get(c[1]) is not None for c in CAMPOS_NOOR):
+                salida.append(_normalizar_punto(p))
+        cursor = fin_bloque + timedelta(days=1)
+    return salida
+
+
+def _serie_cacheada(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
+    """Serie del rango usando el caché por día (hoy caduca a los 90 s)."""
+    from . import cache_noor
+    hoy = datetime.now().date()
+    dias = []
+    dia = desde.date()
+    while dia <= hasta.date():
+        dias.append(dia)
+        dia += timedelta(days=1)
+    salida: list[dict] = []
+    pendientes: list = []
+    for d in dias:
+        viejo = cache_noor.get(_clave_dia(serial, d),
+                               max_edad_seg=90 if d == hoy else 10**9)
+        if viejo is None:
+            pendientes.append(d)
+        else:
+            salida.extend(viejo)
+    if pendientes:
+        obtenido = _noor_rango(
+            serial,
+            datetime.combine(pendientes[0], datetime.min.time()),
+            datetime.combine(pendientes[-1], datetime.min.time()))
+        por_dia: dict = {}
+        for pt in obtenido:
+            por_dia.setdefault(str(pt["time"])[:10], []).append(pt)
+        for d in pendientes:
+            trozo = por_dia.get(f"{d:%Y-%m-%d}", [])
+            cache_noor.set(_clave_dia(serial, d), trozo)
+            salida.extend(trozo)
+    salida.sort(key=lambda x: str(x.get("time") or ""))
+    return salida
+
+
+def _dias_faltantes(serial: str, desde: datetime, hasta: datetime) -> list:
+    """Días del rango que todavía no están en el caché."""
+    from . import cache_noor
+    hoy = datetime.now().date()
+    faltan = []
+    dia = desde.date()
+    while dia <= hasta.date():
+        if cache_noor.get(_clave_dia(serial, dia),
+                          max_edad_seg=90 if dia == hoy else 10**9) is None:
+            faltan.append(dia)
+        dia += timedelta(days=1)
+    return faltan
+
+
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
 def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
                         fuente: str = "noor") -> JSONResponse:
@@ -2416,115 +2532,25 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
     requiere_modulo(request, "monitoreo")
     try:
         from . import noor
-        disp = _noor_dispositivos(plant_id)
-        serial = ""
-        # elegir el INVERSOR (Mgrn), no un medidor/EV, que no tienen getMgrnRunInfo
-        for d in disp:
-            sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-            if sn and str(sn).upper().startswith("WK"):
-                serial = sn
-                break
-        if not serial:
-            for d in disp:
-                serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-                if serial:
-                    break
+        serial = _serial_inversor(plant_id)
         if not serial:
             return JSONResponse({"serie": [], "campos": []})
-
-        # IDs de los 11 parámetros de la app (type=1001)
-        CAMPOS_NOOR = [
-            ("pvPower", "pvPower", 111915, "PV Power", "kW", "#E8A33D"),
-            ("loadPower", "allLoadPower", 112870, "Load Power", "kW", "#2F9E44"),
-            ("epsLoadPower", "loadPower", 111910, "EPS Load Power", "kW", "#3E7CB1"),
-            ("externalLoadPower", "totalExternalLoadPower", 111945, "External Load Power", "kW", "#8B5CF6"),
-            ("gridPower", "gridPower", 111929, "Grid Power", "kW", "#C0392B"),
-            ("batteryPower", "batPower", 111934, "Battery Power", "kW", "#06B6D4"),
-            ("batteryVoltage", "batVoltage", 111935, "Battery Voltage", "V", "#8B5E3C"),
-            ("batteryCurrent", "batCurrent", 111936, "Battery Current", "A", "#6B7D3F"),
-            ("soc", "batSoc", 111937, "SOC", "%", "#7CCB5E"),
-            ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Request Charge Current", "A", "#1E4E8C"),
-            ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Request DisCharge Current", "A", "#E8C33D"),
-        ]
 
         hoy = datetime.now()
 
         def _rango(desde: datetime, hasta: datetime):
             return (f"{desde:%Y-%m-%d} 00:00:00", f"{hasta:%Y-%m-%d} 23:59:59")
 
-        # Noor rechaza rangos > 10 días ("Querying data beyond ten days is not allowed")
-        LIMITE_DIAS = 10
-
-        def _noor_rango(desde: datetime, hasta: datetime) -> list[dict]:
-            """Pide el rango en bloques de máximo 10 días (límite duro de la API)."""
-            ids = [c[2] for c in CAMPOS_NOOR]
-            salida: list[dict] = []
-            cursor = desde
-            while cursor.date() <= hasta.date():
-                fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS - 1), hasta)
-                try:
-                    puntos = noor.chart_datos(serial, 1001, ids, *_rango(cursor, fin_bloque))
-                except Exception:  # noqa: BLE001 - un bloque caído no tira todo
-                    puntos = []
-                for p in puntos:
-                    if not any(p.get(c[1]) is not None for c in CAMPOS_NOOR):
-                        continue  # punto hueco (horas futuras)
-                    fila = {"time": p.get("time")}
-                    for clave, campo_noor, _i, _n, _u, _c in CAMPOS_NOOR:
-                        v = p.get(campo_noor)
-                        try:
-                            fila[clave] = round(float(v), 3) if v is not None else None
-                        except (TypeError, ValueError):
-                            fila[clave] = None
-                    salida.append(fila)
-                cursor = fin_bloque + timedelta(days=1)
-            return salida
-
-        # ---- caché: los días ya cerrados nunca cambian, el día de hoy sí ----
-        def _cache(desde: datetime, hasta: datetime) -> list[dict]:
-            from . import cache_noor
-            dias = []
-            dia = desde.date()
-            while dia <= hasta.date():
-                dias.append(dia)
-                dia += timedelta(days=1)
-            salida: list[dict] = []
-            pendientes: list = []
-            for d in dias:
-                clave = f"chart1001:{serial}:{d:%Y-%m-%d}"
-                viejo = cache_noor.get(clave, max_edad_seg=90 if d == hoy.date() else 10**9)
-                if viejo is None:
-                    pendientes.append(d)
-                else:
-                    salida.extend(viejo)
-            # un solo bloque por mes con lo que falte
-            if pendientes:
-                ini_p = pendientes[0]
-                fin_p = pendientes[-1]
-                obtenido = _noor_rango(
-                    datetime.combine(ini_p, datetime.min.time()),
-                    datetime.combine(fin_p, datetime.min.time()))
-                por_dia: dict = {}
-                for pt in obtenido:
-                    por_dia.setdefault(str(pt["time"])[:10], []).append(pt)
-                for d in pendientes:
-                    clave = f"chart1001:{serial}:{d:%Y-%m-%d}"
-                    trozo = por_dia.get(f"{d:%Y-%m-%d}", [])
-                    cache_noor.set(clave, trozo)
-                    salida.extend(trozo)
-            salida.sort(key=lambda x: str(x.get("time") or ""))
-            return salida
-
         serie_salida: list[dict] = []
         if fuente != "local":
             if periodo == "week":
-                serie_salida = _cache(hoy - timedelta(days=6), hoy)
+                serie_salida = _serie_cacheada(serial, hoy - timedelta(days=6), hoy)
             elif periodo == "month":
-                serie_salida = _cache(hoy.replace(day=1), hoy)
+                serie_salida = _serie_cacheada(serial, hoy.replace(day=1), hoy)
             elif periodo == "year":
-                serie_salida = _cache(hoy.replace(month=1, day=1), hoy)
+                serie_salida = _serie_cacheada(serial, hoy.replace(month=1, day=1), hoy)
             else:
-                serie_salida = _cache(hoy, hoy)
+                serie_salida = _serie_cacheada(serial, hoy, hoy)
 
         # Si Noor no trajo nada, caer al historial propio
         if not serie_salida:
@@ -2560,6 +2586,100 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
         campos = [{"campo": c[0], "nombre": c[3], "unidad": c[4], "color": c[5]}
                   for c in CAMPOS_NOOR]
         return JSONResponse({"serie": serie_salida, "campos": campos, "serial": serial})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.get("/api/monitoreo/planta/{plant_id}/precarga")
+def api_monitoreo_precarga_estado(plant_id: int, request: Request) -> JSONResponse:
+    """Estado de la precarga del año en curso para esta planta."""
+    requiere_modulo(request, "monitoreo")
+    try:
+        serial = _serial_inversor(plant_id)
+        if not serial:
+            return JSONResponse({"serial": "", "total": 0, "listos": 0, "pendientes": 0})
+        hoy = datetime.now()
+        desde = hoy.replace(month=1, day=1)
+        faltan = _dias_faltantes(serial, desde, hoy)
+        total = (hoy.date() - desde.date()).days + 1
+        return JSONResponse({
+            "serial": serial,
+            "total": total,
+            "listos": total - len(faltan),
+            "pendientes": len(faltan),
+            "completo": not faltan,
+        })
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+# una precarga por serial: {serial: {estado, hechos, total}}
+_PRECARGAS: dict = {}
+
+
+def _precargar_anio(serial: str) -> None:
+    """Llena el caché del año en curso, de lo más reciente a lo más viejo."""
+    estado = _PRECARGAS.setdefault(serial, {})
+    try:
+        hoy = datetime.now()
+        desde = hoy.replace(month=1, day=1)
+        faltan = _dias_faltantes(serial, desde, hoy)
+        estado.update({"total": len(faltan), "hechos": 0, "estado": "corriendo"})
+        # de lo más reciente hacia atrás: lo útil queda primero
+        faltan.sort(reverse=True)
+        while faltan:
+            bloque = faltan[:LIMITE_DIAS_NOOR]
+            inicio = datetime.combine(min(bloque), datetime.min.time())
+            fin = datetime.combine(max(bloque), datetime.min.time())
+            obtenido = _noor_rango(serial, inicio, fin)
+            por_dia: dict = {}
+            for pt in obtenido:
+                por_dia.setdefault(str(pt["time"])[:10], []).append(pt)
+            from . import cache_noor
+            for d in bloque:
+                cache_noor.set(_clave_dia(serial, d), por_dia.get(f"{d:%Y-%m-%d}", []))
+            faltan = faltan[len(bloque):]
+            estado["hechos"] = estado.get("total", 0) - len(faltan)
+        estado["estado"] = "listo"
+    except Exception as exc:  # noqa: BLE001 - la precarga nunca debe romper nada
+        estado["estado"] = f"error: {exc}"
+
+
+@app.post("/api/monitoreo/planta/{plant_id}/precarga")
+def api_monitoreo_precarga(plant_id: int, request: Request) -> JSONResponse:
+    """Lanza (en segundo plano) la precarga del año para esta planta."""
+    requiere_modulo(request, "monitoreo")
+    from threading import Thread
+    try:
+        serial = _serial_inversor(plant_id)
+        if not serial:
+            return JSONResponse({"ok": False, "error": "sin inversor"}, status_code=404)
+        actual = _PRECARGAS.get(serial) or {}
+        if actual.get("estado") == "corriendo":
+            return JSONResponse({"ok": True, "ya_corria": True})
+        hoy = datetime.now()
+        pendientes = len(_dias_faltantes(serial, hoy.replace(month=1, day=1), hoy))
+        if pendientes == 0:
+            return JSONResponse({"ok": True, "completo": True, "pendientes": 0})
+        _PRECARGAS[serial] = {"estado": "corriendo", "total": pendientes, "hechos": 0}
+        Thread(target=_precargar_anio, args=(serial,), daemon=True).start()
+        return JSONResponse({"ok": True, "pendientes": pendientes})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.get("/api/monitoreo/planta/{plant_id}/precarga/progreso")
+def api_monitoreo_precarga_progreso(plant_id: int, request: Request) -> JSONResponse:
+    """Progreso de la precarga en curso."""
+    requiere_modulo(request, "monitoreo")
+    try:
+        serial = _serial_inversor(plant_id)
+        est = _PRECARGAS.get(serial) or {}
+        return JSONResponse({
+            "estado": est.get("estado", "sin_iniciar"),
+            "hechos": est.get("hechos", 0),
+            "total": est.get("total", 0),
+        })
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": str(exc)}, status_code=502)
 
