@@ -499,24 +499,39 @@
       });
     }
   }
+  var curvaAbort = null;
   function cargarCurva(p){
     if (p === 'total'){ curvaMsg('«Total» no tiene serie horaria. Elige Hoy, Semana, Mes o Año para ver la curva de luz.'); return; }
     var id = plantaActual;
-    fetch('/api/monitoreo/planta/'+id+'/chart?periodo='+p).then(function(r){ return r.json(); }).then(function(d){
+    // cancelar la petición anterior: si no, la lenta pisa a la nueva y deja la gráfica vacía
+    if (curvaAbort){ try { curvaAbort.abort(); } catch (e) {} }
+    curvaAbort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var opts = curvaAbort ? { signal: curvaAbort.signal } : {};
+    fetch('/api/monitoreo/planta/'+id+'/chart?periodo='+p, opts).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
       if (id !== plantaActual || p !== periodoActual) return;
       pintarCurva(d.serie || [], d.campos || [], p);
-    }).catch(function(){ if (id === plantaActual && p === periodoActual) curvaMsg('No se pudo cargar la curva de producción.'); });
+    }).catch(function(err){
+      if (err && err.name === 'AbortError') return;   // la reemplazó otra petición
+      if (id === plantaActual && p === periodoActual) curvaMsg('No se pudo cargar la curva de producción.');
+    });
   }
   var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower'];
   // ejes secundarios: no se pueden mezclar V/A/% con kW en un solo eje
   var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent'];
   var curvaDatos = null;
   function dos(n){ return (n < 10 ? '0' : '') + n; }
+  var DIAS_EN = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
   function etiqueta(k, p){
     if (p === 'today') return fmtHora12(k);
     if (p === 'year') return MESES[Number(k.slice(5,7))-1] || k;
-    return k.slice(8,10) + '/' + k.slice(5,7);
+    // k = YYYY-MM-DD
+    var fecha = k.slice(5, 7) + '-' + k.slice(8, 10);
+    if (p === 'week'){
+      var dt = new Date(Number(k.slice(0,4)), Number(k.slice(5,7)) - 1, Number(k.slice(8,10)));
+      return DIAS_EN[dt.getDay()] + ' ' + fecha;
+    }
+    return fecha.slice(3) + '/' + fecha.slice(0, 2);   // DD/MM
   }
   function clavesPeriodo(p){
     var now = new Date(), out = [];
@@ -659,7 +674,8 @@
         axisTick: { show: false },
         axisLabel: {
           color: TEMA.suave, fontSize: 10.5,
-          interval: p === 'today' ? 23 : (p === 'month' ? 3 : 'auto')
+          interval: p === 'today' ? 23 : (p === 'month' ? 3 : 0),
+          formatter: p === 'week' ? function(v){ return String(v).replace(' ', '\n'); } : null
         }
       },
       yAxis: [

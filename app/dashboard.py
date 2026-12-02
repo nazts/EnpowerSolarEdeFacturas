@@ -2452,15 +2452,18 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
         def _rango(desde: datetime, hasta: datetime):
             return (f"{desde:%Y-%m-%d} 00:00:00", f"{hasta:%Y-%m-%d} 23:59:59")
 
-        # Noor: máximo ~7 días por llamada → partir en bloques
-        def _noor_bloques(desde: datetime, hasta: datetime) -> list[dict]:
+        # Noor rechaza rangos > 10 días ("Querying data beyond ten days is not allowed")
+        LIMITE_DIAS = 10
+
+        def _noor_rango(desde: datetime, hasta: datetime) -> list[dict]:
+            """Pide el rango en bloques de máximo 10 días (límite duro de la API)."""
             ids = [c[2] for c in CAMPOS_NOOR]
             salida: list[dict] = []
-            ini = desde
-            while ini.date() <= hasta.date():
-                fin_bloque = min(ini + timedelta(days=6), hasta)
+            cursor = desde
+            while cursor.date() <= hasta.date():
+                fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS - 1), hasta)
                 try:
-                    puntos = noor.chart_datos(serial, 1001, ids, *_rango(ini, fin_bloque))
+                    puntos = noor.chart_datos(serial, 1001, ids, *_rango(cursor, fin_bloque))
                 except Exception:  # noqa: BLE001 - un bloque caído no tira todo
                     puntos = []
                 for p in puntos:
@@ -2474,24 +2477,54 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
                         except (TypeError, ValueError):
                             fila[clave] = None
                     salida.append(fila)
-                ini = fin_bloque + timedelta(days=1)
+                cursor = fin_bloque + timedelta(days=1)
+            return salida
+
+        # ---- caché: los días ya cerrados nunca cambian, el día de hoy sí ----
+        def _cache(desde: datetime, hasta: datetime) -> list[dict]:
+            from . import cache_noor
+            dias = []
+            dia = desde.date()
+            while dia <= hasta.date():
+                dias.append(dia)
+                dia += timedelta(days=1)
+            salida: list[dict] = []
+            pendientes: list = []
+            for d in dias:
+                clave = f"chart1001:{serial}:{d:%Y-%m-%d}"
+                viejo = cache_noor.get(clave, max_edad_seg=90 if d == hoy.date() else 10**9)
+                if viejo is None:
+                    pendientes.append(d)
+                else:
+                    salida.extend(viejo)
+            # un solo bloque por mes con lo que falte
+            if pendientes:
+                ini_p = pendientes[0]
+                fin_p = pendientes[-1]
+                obtenido = _noor_rango(
+                    datetime.combine(ini_p, datetime.min.time()),
+                    datetime.combine(fin_p, datetime.min.time()))
+                por_dia: dict = {}
+                for pt in obtenido:
+                    por_dia.setdefault(str(pt["time"])[:10], []).append(pt)
+                for d in pendientes:
+                    clave = f"chart1001:{serial}:{d:%Y-%m-%d}"
+                    trozo = por_dia.get(f"{d:%Y-%m-%d}", [])
+                    cache_noor.set(clave, trozo)
+                    salida.extend(trozo)
+            salida.sort(key=lambda x: str(x.get("time") or ""))
             return salida
 
         serie_salida: list[dict] = []
         if fuente != "local":
             if periodo == "week":
-                serie_salida = _noor_bloques(hoy - timedelta(days=6), hoy)
+                serie_salida = _cache(hoy - timedelta(days=6), hoy)
             elif periodo == "month":
-                serie_salida = _noor_bloques(hoy.replace(day=1), hoy)
+                serie_salida = _cache(hoy.replace(day=1), hoy)
             elif periodo == "year":
-                # año completo: un bloque por mes (la API topa en ~7 días/llamada)
-                for n in range(1, hoy.month + 1):
-                    ini_mes = hoy.replace(month=n, day=1)
-                    sig = (hoy.replace(month=n, day=28) + timedelta(days=4)).replace(day=1)
-                    fin_mes = min(sig - timedelta(days=1), hoy)
-                    serie_salida.extend(_noor_bloques(ini_mes, fin_mes))
+                serie_salida = _cache(hoy.replace(month=1, day=1), hoy)
             else:
-                serie_salida = _noor_bloques(hoy, hoy)
+                serie_salida = _cache(hoy, hoy)
 
         # Si Noor no trajo nada, caer al historial propio
         if not serie_salida:
