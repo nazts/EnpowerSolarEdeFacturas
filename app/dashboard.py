@@ -1191,6 +1191,83 @@ def cliente_editar_guardar(request: Request, nic: str,
     return RedirectResponse(f"/clientes/{nic}", status_code=303)
 
 
+def _planta_de_cliente(plant_id: int, contrato: dict) -> dict | None:
+    """Datos de la planta Noor vinculada, para la ficha del cliente.
+
+    Devuelve None si la planta no responde. Usa las coordenadas del contrato
+    (que ya tienen en cuenta las del proyecto) y cae a las de Noor si faltan.
+    """
+    from . import noor
+    try:
+        home = _noor_home(plant_id) or {}
+        vivo = _valores_vivo(home)
+    except Exception:  # noqa: BLE001 - la ficha no puede romperse por el monitor
+        return None
+
+    # energía del día y total acumulado
+    gen_hoy = gen_total = None
+    try:
+        e = noor.energia_planta(plant_id) or {}
+        dia = e.get("pvDayEnergy")
+        if dia is not None:
+            dia = float(dia)
+            # algunas plantas devuelven Wh (6006) y otras ya kWh (30.0):
+            # se distingue por magnitud, no por familia
+            gen_hoy = round(dia / 1000.0, 2) if dia > 500 else round(dia, 2)
+        gen_total = e.get("pvTotalEnergy")
+    except Exception:  # noqa: BLE001
+        pass
+
+    nombre = None
+    lat_noor = lon_noor = None
+    try:
+        from . import cache_noor
+        plantas = cache_noor.get("plantas", 300)
+        if not plantas:
+            from . import noor as _nr
+            plantas = _nr.lista_plantas()
+            cache_noor.set("plantas", plantas)
+        for p in (plantas or []):
+            if p.get("id") == plant_id:
+                nombre = p.get("plantName")
+                lat_noor, lon_noor = p.get("latitude"), p.get("longitude")
+                break
+    except Exception:  # noqa: BLE001
+        pass
+
+    lat = contrato.get("latitud")
+    lon = contrato.get("longitud")
+    if lat is None or lon is None:
+        lat, lon = lat_noor, lon_noor
+
+    clima = None
+    try:
+        from .clima import clima as _cl
+        clima = _cl(lat, lon)
+    except Exception:  # noqa: BLE001
+        pass
+
+    return {
+        "id": plant_id,
+        "nombre": nombre or f"Planta {plant_id}",
+        "en_linea": bool(home.get("online")),
+        "equipos": home.get("equipos") or 1,
+        "serial": _serial_inversor(plant_id),
+        "pv_potencia": vivo.get("pvPower"),
+        "carga_potencia": vivo.get("loadPower"),
+        "red_potencia": vivo.get("gridPower"),
+        "bat_potencia": vivo.get("batPower"),
+        "soc": home.get("batSoc") if home.get("batSoc") is not None else home.get("soc"),
+        "voltaje": home.get("batVoltage") or home.get("batteryVoltage"),
+        "actualizado": home.get("lastUpdateTime"),
+        "gen_hoy": gen_hoy,
+        "gen_total": gen_total,
+        "latitud": lat,
+        "longitud": lon,
+        "clima": clima,
+    }
+
+
 @app.get("/clientes/{nic}")
 def cliente_detalle(request: Request, nic: str):
     from .fechas import dias_para_corte, proximo_corte
@@ -1213,9 +1290,17 @@ def cliente_detalle(request: Request, nic: str):
     datos["proximo_corte"] = proximo_corte(datos.get("dia_corte"))
     datos["dias_corte"] = dias_para_corte(datos.get("dia_corte"))
     total = sum(f["facturado"] or 0 for f in historico)
+
+    # --- planta solar vinculada (reemplaza la sección de proyectos) ---
+    planta = None
+    _pid = datos.get("noor_plant_id")
+    if _pid:
+        planta = _planta_de_cliente(int(_pid), datos)
+
     return templates.TemplateResponse(request, "cliente_detalle.html", {
         "cliente": datos, "historico": historico, "pendientes": pendientes,
         "total_facturado": total, "activo": "clientes", "proyectos": proyectos,
+        "planta": planta,
         "sin_pdf": sin_pdf, "auto_buscar": auto_buscar,
     })
 
