@@ -2371,9 +2371,16 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
                        "latitud": latitud if latitud is not None else _num(pinfo.get("latitude")),
                        "longitud": longitud if longitud is not None else _num(pinfo.get("longitude")),
                        "vinculado": nic is not None, "nic": nic, "contrato_nombre": cnombre},
-            "energia": {"pvPower": e.get("pvPower"), "loadPower": e.get("loadPower"),
-                        "pvDayEnergy": e.get("pvDayEnergy"),
-                        "pvTotalEnergy": e.get("pvTotalEnergy")},
+            "energia": {
+                # el `home` (por inversor) es más fiable en vivo que el agregado
+                # de planta, que llega en 0 en algunas familias
+                "pvPower": home.get("pvPower") if home.get("pvPower") is not None else e.get("pvPower"),
+                "loadPower": home.get("loadPower") if home.get("loadPower") is not None else e.get("loadPower"),
+                "pvDayEnergy": e.get("pvDayEnergy"),
+                "pvTotalEnergy": e.get("pvTotalEnergy"),
+                "batPower": home.get("batPower"),
+                "gridPower": home.get("gridPower"),
+            },
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",

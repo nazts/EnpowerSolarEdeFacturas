@@ -76,8 +76,8 @@
   /* kpis grandes en vivo (franja de cabecera) */
   .mn-live{display:flex;flex-wrap:wrap;gap:16px}
   .mn-live .k{flex:1 1 200px;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
-  .mn-live .k b{display:block;font-family:'Genos',monospace;font-size:26px;font-weight:600;color:var(--txt);line-height:1}
-  .mn-live .k small{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em}
+  .mn-live .k b{display:block;font-family:'Genos',monospace;font-size:26px;font-weight:600;color:var(--txt);line-height:1;white-space:nowrap}
+  .mn-live .k small{display:block;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
   .mn-live .k i{font-style:normal;font-size:13px;margin-left:4px;color:var(--muted);text-transform:none;letter-spacing:0}
   .mn-alarm-scroll{max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;background:var(--card2)}
   .mn-alarm-scroll::-webkit-scrollbar{width:9px}
@@ -170,7 +170,7 @@
           <button class="mn-btn" id="mnVincularBtn" hidden><i class="bi bi-link-45deg"></i> Vincular contrato</button>
         </div>
       </div>
-      <div class="mn-franja" id="mnLive"></div>
+      <div class="mn-franja mn-live" id="mnLive"></div>
     </div>
 
     <div class="mn-cols">
