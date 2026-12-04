@@ -96,16 +96,37 @@ def energia_planta(plant_id: int) -> dict:
 
 
 def dispositivos_planta(plant_id: int) -> list[dict]:
-    """Árbol de dispositivos de la planta (inversores, dataloggers, baterías).
+    """Dispositivos de la planta, con los esclavos ya incluidos y en lista plana.
 
-    Cada nodo: {id, alias, dataLoggerSn, deviceSn, dtc, children}. El `dtc` es el
-    tipo de equipo (se usa para traducir alarmas con el diccionario de modelos).
+    `getDeviceList` devuelve un ÁRBOL: el inversor maestro trae sus esclavos en
+    `children`. Si solo se recorre el primer nivel, una planta con master + 2
+    esclavos parece tener 1 equipo y el panel mide un tercio de lo real.
+    Cada nodo: {id, alias, dataLoggerSn, deviceSn, dtc, children}.
     """
     d = _get(f"/api/plant/getDeviceList/{plant_id}")
     data = d.get("data") or {}
     if isinstance(data, dict):
-        return data.get("tree", []) or []
-    return data or []
+        arbol = data.get("tree", []) or []
+    else:
+        arbol = data or []
+
+    plano: list[dict] = []
+    vistos: set[str] = set()
+
+    def _recorrer(nodos):
+        for n in (nodos or []):
+            if not n:
+                continue
+            sn = n.get("deviceSn") or n.get("dataLoggerSn")
+            if sn and sn not in vistos:
+                vistos.add(sn)
+                plano.append(n)
+            hijos = n.get("children")
+            if hijos:
+                _recorrer(hijos)
+
+    _recorrer(arbol)
+    return plano
 
 
 def home_planta(device_sn: str, dtc=None) -> dict:
