@@ -413,6 +413,13 @@
       mSis.textContent = (h.sistema ? h.sistema + ' · ' : '') + h.equipos + ' equipos';
       mSis.hidden = false;
     }
+    // el equipo declara más inversores en paralelo de los que lista el portal
+    if (h.equiposFaltan && h.equiposFaltan > 0){
+      mSis.textContent = (mSis.textContent || '') + ' (' + h.equiposFaltan + ' sin reportar)';
+      mSis.hidden = false;
+      mSis.title = 'El sistema en paralelo declara ' + h.equiposDeclarados +
+                   ' inversores pero solo ' + h.equipos + ' reportan datos';
+    }
     // geolocalización
     var lat = d.planta.latitud, lon = d.planta.longitud;
     if (lat != null && lon != null){

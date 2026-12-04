@@ -2240,6 +2240,21 @@ def _noor_home(plant_id: int) -> dict:
                         or any(isinstance(h.get(k), (int, float))
                                for k in ("pvPower", "loadPower", "gridPower", "batPower")))]
 
+    # --- respaldo por paralelo declarado ---
+    # `parallelTotal` dice cuántos equipos tiene el sistema en paralelo según el
+    # propio equipo. Puede venir 0 aunque HAYA esclavos (verificado en una planta
+    # con maestro + 1 esclavo), y puede venir >0 si el árbol de dispositivos no
+    # listó algún esclavo. Se usa como señal ADICIONAL, nunca como única fuente.
+    try:
+        parallel = max(int(h.get("parallelTotal") or 0) for h in homes) if homes else 0
+    except (TypeError, ValueError):
+        parallel = 0
+    esperados = max(len(utiles), parallel)
+    if esperados > len(utiles):
+        # hay equipos declarados en paralelo que no aparecieron en el árbol:
+        # se avisa en la respuesta en vez de sumar a ciegas
+        faltan = esperados - len(utiles)
+
     if not utiles:
         val = next((h for h in homes if h), {})
         cache_noor.set(clave, val)
@@ -2247,6 +2262,12 @@ def _noor_home(plant_id: int) -> dict:
 
     base = dict(utiles[0])          # modo, sistema, estado y totales del primero
     if len(utiles) == 1:
+        base["equipos"] = 1
+        try:
+            base["equiposDeclarados"] = max(
+                int(h.get("parallelTotal") or 0) for h in homes) or 1
+        except (TypeError, ValueError):
+            base["equiposDeclarados"] = 1
         cache_noor.set(clave, base)
         return base
 
@@ -2294,6 +2315,9 @@ def _noor_home(plant_id: int) -> dict:
     if voltaje is not None:
         base["batVoltage"] = voltaje
     base["equipos"] = len(utiles)     # nº de equipos sumados (para mostrarlo)
+    base["equiposDeclarados"] = esperados   # lo que dice parallelTotal
+    if esperados > len(utiles):
+        base["equiposFaltan"] = esperados - len(utiles)
     cache_noor.set(clave, base)
     return base
 
@@ -2496,6 +2520,8 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
                      "equipos": home.get("equipos"),
+                     "equiposDeclarados": home.get("equiposDeclarados"),
+                     "equiposFaltan": home.get("equiposFaltan"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",
                      # distintas familias exponen el SOC con nombres distintos
                      "soc": home.get("batSoc") if home.get("batSoc") is not None else home.get("soc"),
