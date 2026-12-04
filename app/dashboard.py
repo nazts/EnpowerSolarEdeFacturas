@@ -2406,17 +2406,17 @@ def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today
 
 # ---- curva de potencia desde Noor (type=1001) ----
 CAMPOS_NOOR = [
-    ("pvPower", "pvPower", 111915, "PV Power", "kW", "#E8A33D"),
-    ("loadPower", "allLoadPower", 112870, "Load Power", "kW", "#2F9E44"),
-    ("epsLoadPower", "loadPower", 111910, "EPS Load Power", "kW", "#3E7CB1"),
-    ("externalLoadPower", "totalExternalLoadPower", 111945, "External Load Power", "kW", "#8B5CF6"),
-    ("gridPower", "gridPower", 111929, "Grid Power", "kW", "#C0392B"),
-    ("batteryPower", "batPower", 111934, "Battery Power", "kW", "#06B6D4"),
-    ("batteryVoltage", "batVoltage", 111935, "Battery Voltage", "V", "#8B5E3C"),
-    ("batteryCurrent", "batCurrent", 111936, "Battery Current", "A", "#6B7D3F"),
-    ("soc", "batSoc", 111937, "SOC", "%", "#7CCB5E"),
-    ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Request Charge Current", "A", "#1E4E8C"),
-    ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Request DisCharge Current", "A", "#E8C33D"),
+    ("pvPower", "pvPower", 111915, "Potencia PV", "kW", "#E8A33D"),
+    ("loadPower", "allLoadPower", 112870, "Potencia de carga", "kW", "#2F9E44"),
+    ("epsLoadPower", "loadPower", 111910, "Potencia carga EPS", "kW", "#3E7CB1"),
+    ("externalLoadPower", "totalExternalLoadPower", 111945, "Potencia carga externa", "kW", "#8B5CF6"),
+    ("gridPower", "gridPower", 111929, "Potencia de red", "kW", "#C0392B"),
+    ("batteryPower", "batPower", 111934, "Potencia de batería", "kW", "#06B6D4"),
+    ("batteryVoltage", "batVoltage", 111935, "Voltaje de batería", "V", "#8B5E3C"),
+    ("batteryCurrent", "batCurrent", 111936, "Corriente de batería", "A", "#6B7D3F"),
+    ("soc", "batSoc", 111937, "Estado de carga (SOC)", "%", "#7CCB5E"),
+    ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Corriente de carga solicitada", "A", "#1E4E8C"),
+    ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Corriente de descarga solicitada", "A", "#E8C33D"),
 ]
 # Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
 LIMITE_DIAS_NOOR = 10
