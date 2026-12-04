@@ -573,11 +573,25 @@
     var cont = $('#mnAnios'); if (!cont) return;
     if (aniosCache){ pintarAnios(aniosCache); return; }
     var id = plantaActual;
-    fetch('/api/monitoreo/planta/'+id+'/anios').then(function(r){ return r.json(); }).then(function(d){
-      if (id !== plantaActual) return;
-      aniosCache = d.anios || [];
-      pintarAnios(aniosCache);
-    }).catch(function(){});
+    // la detección puede tardar: se avisa y se espera hasta 60 s
+    if (!cont.dataset.cargando){
+      cont.dataset.cargando = '1';
+      cont.innerHTML = '<span style="color:var(--muted);font-size:11.5px">Buscando años…</span>';
+    }
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var t = setTimeout(function(){ if (ctrl) ctrl.abort(); }, 60000);
+    fetch('/api/monitoreo/planta/'+id+'/anios', ctrl ? {signal: ctrl.signal} : {})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        clearTimeout(t); delete cont.dataset.cargando;
+        if (id !== plantaActual) return;
+        aniosCache = d.anios || [new Date().getFullYear()];
+        pintarAnios(aniosCache);
+      }).catch(function(){
+        clearTimeout(t); delete cont.dataset.cargando;
+        aniosCache = [new Date().getFullYear()];
+        pintarAnios(aniosCache);
+      });
   }
   function pintarAnios(lista){
     var cont = $('#mnAnios'); if (!cont) return;
@@ -779,26 +793,27 @@
         }
       },
       yAxis: (function(){
-        // 1er eje (kW) a la izquierda; el resto a la derecha, desplazados para no solaparse
+        // 1er eje (kW) a la izquierda; el resto a la derecha, desplazados hacia
+        // adentro para que no se salgan del lienzo ni se encimen con el gráfico
         var ejes = unidades.map(function(u, i){
           var izq = (i === 0);
-          var pos = 0;
-          if (!izq){
-            var j = i - 1;               // índice entre los ejes derechos
-            pos = -46 - (j * 44);        // pegados al borde, hacia adentro
-          }
           return {
-            type: 'value', splitNumber: 4, name: u,
-            nameTextStyle: { color: TEMA.suave, fontSize: 10 },
+            type: 'value', splitNumber: 4,
+            name: u,
+            nameLocation: 'end',
+            nameGap: 8,
+            nameTextStyle: { color: TEMA.suave, fontSize: 10, align: izq ? 'left' : 'right' },
             position: izq ? 'left' : 'right',
-            offset: pos,
+            offset: izq ? 0 : (i - 1) * 42,
             splitLine: { show: izq, lineStyle: { color: TEMA.linea, opacity: 0.6 } },
-            axisLabel: { color: TEMA.suave, fontSize: 10.5 }
+            axisLabel: { color: TEMA.suave, fontSize: 10.5, margin: 6 },
+            axisLine: { show: false },
+            axisTick: { show: false }
           };
         });
         return ejes;
       })(),
-      grid: { left: 52, right: 30 + (unidades.length - 1) * 44, top: 24, bottom: 30 },
+      grid: { left: 58, right: 30 + (unidades.length - 1) * 42, top: 30, bottom: 34 },
       dataZoom: p === 'month' ? [{ type: 'inside' }] : [],
       series: series
     };

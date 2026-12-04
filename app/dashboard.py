@@ -2811,29 +2811,34 @@ def api_monitoreo_precarga_estado(plant_id: int, request: Request) -> JSONRespon
 def api_monitoreo_anios(plant_id: int, request: Request) -> JSONResponse:
     """Años con histórico disponible en Noor, del más reciente al más viejo.
 
-    Noor guarda datos desde ~2024; consultamos un día de junio de cada año
-    hasta 3 años atrás y nos quedamos con los que traen valores.
+    Se cachea 1 día: la detección son varias llamadas a la API y tardaba 14 s.
     """
     requiere_modulo(request, "monitoreo")
+    from . import cache_noor
     try:
         serial = _serial_inversor(plant_id)
         if not serial:
             return JSONResponse({"anios": []})
+        clave = f"anios_{serial}"
+        guardado = cache_noor.get(clave, 24 * 3600)
+        if guardado is not None:
+            return JSONResponse({"anios": guardado})
         hoy = datetime.now()
-        anios = []
-        for anio in range(hoy.year, hoy.year - 5, -1):
-            if anio == hoy.year:
-                anios.append(anio)     # el actual siempre existe
-                continue
+        anios = [hoy.year]     # el año en curso siempre existe
+        # Noor no guarda histórico anterior a 2026: se comprueba un día de cada
+        # año y sólo se ofrece si trae valores reales (no ceros ni filas vacías)
+        for anio in range(hoy.year - 1, hoy.year - 5, -1):
             try:
-                puntos = _noor_rango(serial, datetime(anio, 6, 1), datetime(anio, 6, 3))
+                puntos = _noor_rango(serial, datetime(anio, 10, 15), datetime(anio, 10, 15))
             except Exception:  # noqa: BLE001
                 puntos = []
-            if any(p.get("pvPower") is not None for p in puntos):
+            if any((p.get("pvPower") or 0) > 0.05 or (p.get("loadPower") or 0) > 0.05
+                   for p in puntos):
                 anios.append(anio)
+        cache_noor.set(clave, anios)
         return JSONResponse({"anios": anios})
     except Exception as exc:  # noqa: BLE001
-        return JSONResponse({"anios": [], "error": str(exc)})
+        return JSONResponse({"anios": [datetime.now().year], "error": str(exc)})
 
 
 # una precarga por serial: {serial: {estado, hechos, total}}
