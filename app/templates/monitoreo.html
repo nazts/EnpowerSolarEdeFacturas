@@ -152,14 +152,6 @@
 
   <!-- vista lista -->
   <div id="mnLista">
-    <div class="mn-filtro" id="mnFiltro">
-      <span class="lbl">Inversor</span>
-      <button type="button" data-t="todas" class="activo">Todas</button>
-      <button type="button" data-t="nuevo">Nuevos (WK)</button>
-      <button type="button" data-t="viejo">Antiguos</button>
-      <span class="lbl" style="margin-left:10px">Sin consumo</span>
-      <button type="button" data-s="1">Ver</button>
-    </div>
     <div class="mn-grid" id="mnGrid"></div>
   </div>
 
@@ -268,36 +260,6 @@
   };
 
   function $(s){ return document.querySelector(s); }
-  // ---- filtro de la lista: tipo de inversor y sin consumo ----
-  var filtroTipo = 'todas';      // todas | nuevo | viejo
-  var filtroSin = false;         // solo plantas sin dato de consumo
-  var plantasTodas = [];
-  function aplicarFiltro(){
-    var lista = (plantasTodas || []).filter(function(p){
-      if (filtroTipo !== 'todas' && p.tipoInversor !== filtroTipo) return false;
-      var sinDato = (p.consumoDia == null || isNaN(p.consumoDia));
-      if (filtroSin && !sinDato) return false;
-      return true;
-    });
-    pintarLista(lista);
-  }
-  function initFiltro(){
-    var cont = $('#mnFiltro'); if (!cont || cont.dataset.wired) return;
-    cont.dataset.wired = '1';
-    cont.addEventListener('click', function(ev){
-      var b = ev.target.closest('button'); if (!b) return;
-      if (b.hasAttribute('data-t')){
-        filtroTipo = b.getAttribute('data-t');
-        Array.prototype.forEach.call(cont.querySelectorAll('button[data-t]'), function(x){
-          x.classList.toggle('activo', x === b);
-        });
-      } else if (b.hasAttribute('data-s')){
-        filtroSin = !filtroSin;
-        b.classList.toggle('activo', filtroSin);
-      }
-      aplicarFiltro();
-    });
-  }
   function toast(m){
     var t = $('#mnToast'); t.textContent = m; t.classList.add('show');
     setTimeout(function(){ t.classList.remove('show'); }, 2600);
@@ -338,8 +300,7 @@
   function fetchLista(){
     fetch('/api/monitoreo/plantas').then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
-      plantasTodas = d.plantas || [];
-      aplicarFiltro();          // respeta el filtro activo
+      pintarLista(d.plantas);
       setEstado(true, d.plantas.length + ' plantas');
     }).catch(function(e){
       var msg = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'Sin conexión al monitoreo';
@@ -1160,7 +1121,6 @@
 
   window.addEventListener('resize', function(){ if (miChart) miChart.resize(); });
 
-  initFiltro();
   fetchLista();
   timerLista = setInterval(fetchLista, 10000);
 })();

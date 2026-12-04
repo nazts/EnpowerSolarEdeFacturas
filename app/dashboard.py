@@ -2147,20 +2147,40 @@ def _fecha_periodo(periodo: str) -> tuple[int, str]:
 
 
 def _noor_home(plant_id: int) -> dict:
-    """Pantalla de inicio del equipo (modo, sistema, potencias, totales) caché persistente 60s."""
+    """Pantalla de inicio del equipo (modo, sistema, potencias, totales) caché persistente 60s.
+
+    Prueba los dispositivos de la planta en orden de preferencia (WK primero)
+    hasta encontrar uno del que la API devuelva datos de flujo. Así el flujo de
+    energía funciona también en plantas cuyo inversor no empieza por WK.
+    """
     from . import cache_noor, noor
     clave = f"home_{plant_id}"
     val = cache_noor.get(clave, 60)
     if val is not None:
         return val
     disp = noor.dispositivos_planta(plant_id)
-    serial = dtc = ""
+    candidatos = []
     for d in disp:
-        serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+        sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+        if not sn:
+            continue
         dtc = d.get("dtc") or ""
-        if serial:
+        candidatos.append((sn, dtc))
+    # WK primero (inversores Mgrn), luego el resto
+    candidatos.sort(key=lambda x: (0 if str(x[0]).upper().startswith("WK") else 1))
+    val = {}
+    for sn, dtc in candidatos:
+        try:
+            h = noor.home_planta(sn, dtc) or {}
+        except Exception:  # noqa: BLE001 - un equipo caído no bloquea al siguiente
+            h = {}
+        # sirve si trae alguna potencia útil
+        if any(isinstance(h.get(k), (int, float)) for k in
+               ("pvPower", "loadPower", "gridPower", "batteryPower")):
+            val = h
             break
-    val = noor.home_planta(serial, dtc) if serial else {}
+        if not val and h:
+            val = h          # al menos guardamos algo
     cache_noor.set(clave, val)
     return val
 
@@ -2326,12 +2346,9 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
         nombre = pinfo.get("plantName") or f"Planta {plant_id}"
         e = _noor_energia(plant_id)
         disp = _noor_dispositivos(plant_id)
-        serial = ""
-        for d in disp:
-            serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-            if serial:
-                break
-        diario = _noor_diario(serial) if serial else {}
+        seriales = [d.get("deviceSn") or d.get("dataLoggerSn") or "" for d in disp]
+        seriales = [s for s in seriales if s]
+        diario = _noor_periodo(seriales, 1, f"{datetime.now():%Y-%m-%d}/{datetime.now():%Y-%m-%d}") if seriales else {}
         home = _noor_home(plant_id)
         alarmas = [{
             "descripcion": noor.traducir_alarma(str(a.get("description") or "")) or "Alarma",
@@ -2460,24 +2477,73 @@ LIMITE_DIAS_NOOR = 10
 
 
 def _serial_inversor(plant_id: int) -> str:
-    """Serial del INVERSOR (Mgrn) de la planta; medidores/EV no sirven para la curva."""
+    """Serial del INVERSOR (Mgrn) de la planta; medidores/EV no sirven para la curva.
+
+    No basta con "el que empiece por WK": existen otras familias (WEXTS, WE5K0T,
+    WE16KL...). Se prefiere WK y, si no hay, el primer serial disponible.
+    """
     disp = _noor_dispositivos(plant_id)
-    for d in disp:
-        sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-        if sn and str(sn).upper().startswith("WK"):
-            return sn
+    seriales = []
     for d in disp:
         sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
         if sn:
+            seriales.append((sn, str(d.get("dtc") or "")))
+    if not seriales:
+        return ""
+    # 1) series WK son siempre inversores híbridos Mgrn
+    for sn, _dtc in seriales:
+        if sn.upper().startswith("WK"):
             return sn
-    return ""
+    return seriales[0][0]
 
 
 def _clave_dia(serial: str, dia) -> str:
     return f"chart1001:{serial}:{dia:%Y-%m-%d}"
 
 
+_PLANTAS_POR_SERIAL: dict = {}
+
+
+def _noor_dispositivos_por_serial(serial: str) -> list[str]:
+    """Seriale(s) de la misma planta que `serial`, WK primero.
+
+    Se llena una caché inversa la primera vez, recorriendo las plantas.
+    """
+    if serial in _PLANTAS_POR_SERIAL:
+        return _PLANTAS_POR_SERIAL[serial]
+    try:
+        plantas = _noor_plantas()
+    except Exception:  # noqa: BLE001
+        return []
+    encontrados: list[str] = []
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _sers(p):
+        try:
+            disp = _noor_dispositivos(p.get("id"))
+        except Exception:  # noqa: BLE001
+            return None
+        return [d.get("deviceSn") or d.get("dataLoggerSn") or "" for d in disp]
+
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        for grupo in ex.map(_sers, plantas):
+            if not grupo:
+                continue
+            lista = [s for s in grupo if s]
+            if serial in lista:
+                lista.sort(key=lambda s: (0 if s.upper().startswith("WK") else 1))
+                encontrados = lista
+                break
+    _PLANTAS_POR_SERIAL[serial] = encontrados
+    return encontrados
+
+
 def _normalizar_punto(p: dict) -> dict:
+    """Normaliza un punto de la API a las claves internas.
+
+    Algunas familias (medidores WEXTS) no traen `pvPower` pero sí `allLoadPower`;
+    se conservan los campos propios del equipo además de los normalizados.
+    """
     fila = {"time": p.get("time")}
     for clave, campo_noor, _i, _n, _u, _c in CAMPOS_NOOR:
         v = p.get(campo_noor)
@@ -2488,25 +2554,96 @@ def _normalizar_punto(p: dict) -> dict:
     return fila
 
 
+def _punto_util(p: dict) -> bool:
+    """¿El punto trae algún valor numérico aparte de la hora?"""
+    for k, v in p.items():
+        if k == "time" or v is None:
+            continue
+        try:
+            float(v)
+            return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def _noor_rango(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
-    """Pide el rango en bloques de máximo 10 días (límite duro de la API)."""
+    """Pide el rango en bloques de máximo 10 días (límite duro de la API).
+
+    Si el serial no devuelve series (algunas familias como WEXTS no exponen
+    `getChartData`), prueba con los demás dispositivos de la planta.
+    """
     from . import noor
     ids = [c[2] for c in CAMPOS_NOOR]
-    salida: list[dict] = []
-    cursor = desde
-    while cursor.date() <= hasta.date():
-        fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS_NOOR - 1), hasta)
-        try:
-            puntos = noor.chart_datos(
-                serial, 1001, ids,
-                f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
-        except Exception:  # noqa: BLE001 - un bloque caído no tira todo
-            puntos = []
-        for p in puntos:
-            if any(p.get(c[1]) is not None for c in CAMPOS_NOOR):
-                salida.append(_normalizar_punto(p))
-        cursor = fin_bloque + timedelta(days=1)
-    return salida
+
+    def _pedir(sn: str) -> list[dict]:
+        salida: list[dict] = []
+        cursor = desde
+        while cursor.date() <= hasta.date():
+            fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS_NOOR - 1), hasta)
+            try:
+                campos = noor.chart_campos(sn, 1001)
+                ids_sn = [c["id"] for c in campos] or ids
+            except Exception:  # noqa: BLE001
+                ids_sn = ids
+            try:
+                puntos = noor.chart_datos(
+                    sn, 1001, ids_sn,
+                    f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
+            except Exception:  # noqa: BLE001 - un bloque caído no tira todo
+                puntos = []
+            for p in puntos:
+                if _punto_util(p):
+                    salida.append(_normalizar_punto(p))
+            cursor = fin_bloque + timedelta(days=1)
+        return salida
+
+    filas = _pedir(serial)
+    if filas:
+        return filas
+    # 2) familias sin serie de POTENCIA pero con serie de ENERGÍA (WE5K0T, WE16KL…)
+    try:
+        campos_e = noor.chart_campos(serial, 2)
+    except Exception:  # noqa: BLE001
+        campos_e = []
+    if campos_e:
+        ids_e = [c["id"] for c in campos_e]
+        salida_e: list[dict] = []
+        cursor = desde
+        while cursor.date() <= hasta.date():
+            fin_bloque = min(cursor + timedelta(days=LIMITE_DIAS_NOOR - 1), hasta)
+            try:
+                puntos = noor.chart_datos(
+                    serial, 2, ids_e,
+                    f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
+            except Exception:  # noqa: BLE001
+                puntos = []
+            for p in puntos:
+                if not _punto_util(p):
+                    continue
+                # se mapea la energía a los mismos nombres que usa el panel
+                salida_e.append({
+                    "time": p.get("time"),
+                    "loadPower": p.get("loadConsumption"),
+                    "pvPower": p.get("pvEnergyGenerated"),
+                    "gridPower": p.get("gridImportedEnergy"),
+                    "batteryPower": p.get("batteryInputEnergy"),
+                })
+            cursor = fin_bloque + timedelta(days=1)
+        if salida_e:
+            return salida_e
+    # 3) probar los otros equipos de la planta (medidores que sí tengan serie)
+    try:
+        disp = _noor_dispositivos_por_serial(serial)
+    except Exception:  # noqa: BLE001
+        disp = []
+    for sn in disp:
+        if sn == serial:
+            continue
+        filas = _pedir(sn)
+        if filas:
+            return filas
+    return []
 
 
 def _serie_cacheada(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
