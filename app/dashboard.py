@@ -2110,14 +2110,18 @@ def _noor_energia(plant_id: int) -> dict:
     return val
 
 
-def _noor_periodo(serial: str, query_type: int, fecha: str) -> dict:
-    """Resumen de energía de un periodo (caché persistente 5 min)."""
+def _noor_periodo(serial, query_type: int, fecha: str) -> dict:
+    """Resumen de energía de un periodo (caché persistente 5 min).
+
+    `serial` puede ser un serial o una lista de seriales (se suman entre ellos).
+    """
     from . import cache_noor, noor
-    clave = f"periodo_{serial}_{query_type}_{fecha}"
+    seriales = [serial] if isinstance(serial, str) else list(serial)
+    clave = "periodo_" + "+".join(sorted(seriales)) + f"_{query_type}_{fecha}"
     val = cache_noor.get(clave, 300)
     if val is not None:
         return val
-    val = noor.energia_inversor([serial], query_type, fecha)
+    val = noor.energia_inversor(seriales, query_type, fecha)
     cache_noor.set(clave, val)
     return val
 
@@ -2250,18 +2254,41 @@ def api_monitoreo_plantas(request: Request) -> JSONResponse:
                 return _noor_energia(pid)
             except Exception:  # noqa: BLE001 - una planta caída no tira la lista
                 return {}
+
+        def _tipo_y_consumo(p):
+            """('nuevo' si hay WK, 'viejo' si no; consumo del día en kWh)."""
+            pid = p.get("id")
+            try:
+                disp = _noor_dispositivos(pid)
+                seriales = [d.get("deviceSn") or d.get("dataLoggerSn") or "" for d in disp]
+                seriales = [s for s in seriales if s]
+                tipo = "nuevo" if any(s.upper().startswith("WK") for s in seriales) else "viejo"
+                if not seriales:
+                    return tipo, None
+                hoy = datetime.now().strftime("%Y-%m-%d")
+                data = _noor_periodo(seriales, 1, f"{hoy}/{hoy}")
+                v = data.get("loadElectrical")
+                return tipo, (round(v, 2) if isinstance(v, (int, float)) else None)
+            except Exception:  # noqa: BLE001
+                return None, None
+
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=12) as ex:
             energias = list(ex.map(_energia_segura, [p.get("id") for p in plantas]))
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            tipos = list(ex.map(_tipo_y_consumo, plantas))
         salida = []
-        for p, e in zip(plantas, energias):
+        for p, e, tc in zip(plantas, energias, tipos):
             pid = p.get("id")
             nic, cnombre = vinculos.get(pid, (None, None))
+            tipo, consumo_dia = tc
             salida.append({
                 "id": pid,
                 "nombre": p.get("plantName") or f"Planta {pid}",
                 "pvPower": e.get("pvPower"),
                 "loadPower": e.get("loadPower"),
+                "consumoDia": consumo_dia,
+                "tipoInversor": tipo,
                 "pvDayEnergy": e.get("pvDayEnergy"),
                 "pvTotalEnergy": e.get("pvTotalEnergy"),
                 "latitud": _num(p.get("latitude")), "longitud": _num(p.get("longitude")),
@@ -2360,18 +2387,25 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
 
 @app.get("/api/monitoreo/planta/{plant_id}/energia")
 def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today") -> JSONResponse:
-    """Resumen de energía por periodo (today/week/month/year/total)."""
+    """Resumen de energía por periodo (today/week/month/year/total).
+
+    Clasifica la planta por familia de inversor:
+      - "nuevo" → serial empieza por WK (inversor híbrido Mgrn)
+      - "viejo" → cualquier otro serial (medidor WEXTS, EV, F0…)
+    Si hay varios dispositivos, suma los valores de todos.
+    """
     requiere_modulo(request, "monitoreo")
     try:
         from . import noor
         disp = _noor_dispositivos(plant_id)
-        serial = ""
-        for d in disp:
-            serial = d.get("deviceSn") or d.get("dataLoggerSn") or ""
-            if serial:
-                break
-        if not serial:
-            return JSONResponse({"periodo": periodo, "resumen": {}})
+        seriales = [d.get("deviceSn") or d.get("dataLoggerSn") or "" for d in disp]
+        seriales = [s for s in seriales if s]
+        if not seriales:
+            return JSONResponse({"periodo": periodo, "resumen": {}, "tipo": None})
+        wk = [s for s in seriales if str(s).upper().startswith("WK")]
+        tipo = "nuevo" if wk else "viejo"
+        # se consultan TODOS los seriales: el agregado suma los dispositivos
+        serial = seriales
         if periodo == "total":
             home = _noor_home(plant_id)
 
@@ -2399,7 +2433,10 @@ def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today
                 "co2Awolided": data.get("co2Awolided"),
                 "totalRevenue": data.get("totalRevenue"),
             }
-        return JSONResponse({"periodo": periodo, "resumen": resumen})
+        # "sin dato": la API respondió, pero sin ninguna cifra de consumo
+        sin_dato = resumen.get("loadElectrical") is None
+        return JSONResponse({"periodo": periodo, "resumen": resumen, "tipo": tipo,
+                             "serial": seriales, "sin_dato": sin_dato})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
         return JSONResponse({"error": str(exc)}, status_code=502)
 

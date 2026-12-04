@@ -51,6 +51,14 @@
   .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px}
   .mn-badge.ok{background:var(--ok-bg);color:var(--ok)}
   .mn-badge.no{background:var(--warn-bg);color:var(--warn)}
+  .mn-tipo{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.4px;border:1px solid}
+  .mn-tipo.nuevo{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+  .mn-tipo.viejo{background:var(--info-bg,#eaf1fb);color:var(--info,#3E7CB1);border-color:transparent}
+  .mn-filtro{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+  .mn-filtro .lbl{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-right:2px}
+  .mn-filtro button{padding:5px 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;font:inherit;font-size:12px;font-weight:600}
+  .mn-filtro button:hover{border-color:var(--focus);color:var(--txt)}
+  .mn-filtro button.activo{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
   .mn-kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .mn-kpi .k{padding:9px 11px;border-radius:12px;background:var(--card2)}
   .mn-kpi .k b{display:block;font-family:'Genos',monospace;font-size:21px;font-weight:600;color:var(--txt);line-height:1.05}
@@ -144,6 +152,14 @@
 
   <!-- vista lista -->
   <div id="mnLista">
+    <div class="mn-filtro" id="mnFiltro">
+      <span class="lbl">Inversor</span>
+      <button type="button" data-t="todas" class="activo">Todas</button>
+      <button type="button" data-t="nuevo">Nuevos (WK)</button>
+      <button type="button" data-t="viejo">Antiguos</button>
+      <span class="lbl" style="margin-left:10px">Sin consumo</span>
+      <button type="button" data-s="1">Ver</button>
+    </div>
     <div class="mn-grid" id="mnGrid"></div>
   </div>
 
@@ -252,6 +268,36 @@
   };
 
   function $(s){ return document.querySelector(s); }
+  // ---- filtro de la lista: tipo de inversor y sin consumo ----
+  var filtroTipo = 'todas';      // todas | nuevo | viejo
+  var filtroSin = false;         // solo plantas sin dato de consumo
+  var plantasTodas = [];
+  function aplicarFiltro(){
+    var lista = (plantasTodas || []).filter(function(p){
+      if (filtroTipo !== 'todas' && p.tipoInversor !== filtroTipo) return false;
+      var sinDato = (p.consumoDia == null || isNaN(p.consumoDia));
+      if (filtroSin && !sinDato) return false;
+      return true;
+    });
+    pintarLista(lista);
+  }
+  function initFiltro(){
+    var cont = $('#mnFiltro'); if (!cont || cont.dataset.wired) return;
+    cont.dataset.wired = '1';
+    cont.addEventListener('click', function(ev){
+      var b = ev.target.closest('button'); if (!b) return;
+      if (b.hasAttribute('data-t')){
+        filtroTipo = b.getAttribute('data-t');
+        Array.prototype.forEach.call(cont.querySelectorAll('button[data-t]'), function(x){
+          x.classList.toggle('activo', x === b);
+        });
+      } else if (b.hasAttribute('data-s')){
+        filtroSin = !filtroSin;
+        b.classList.toggle('activo', filtroSin);
+      }
+      aplicarFiltro();
+    });
+  }
   function toast(m){
     var t = $('#mnToast'); t.textContent = m; t.classList.add('show');
     setTimeout(function(){ t.classList.remove('show'); }, 2600);
@@ -267,11 +313,17 @@
     var g = $('#mnGrid');
     if (!plantas || !plantas.length){ g.innerHTML = '<div class="mn-vacio">Sin plantas aún.</div>'; return; }
     g.innerHTML = plantas.map(function(p){
+      var tipo = p.tipoInversor;
+      var etq = tipo === 'nuevo' ? '<span class="mn-tipo nuevo" title="Inversor nuevo (serie WK)">Nuevo</span>'
+              : (tipo === 'viejo' ? '<span class="mn-tipo viejo" title="Inversor antiguo / medidor">Antiguo</span>' : '');
+      var consumo = (p.consumoDia == null || isNaN(p.consumoDia))
+        ? '<b style="color:var(--muted)">— <small>kWh</small></b><small>Sin dato</small>'
+        : '<b>'+fmt(p.consumoDia,2)+' <small>kWh</small></b><small>Consumo</small>';
       return '<div class="mn-card" data-id="'+p.id+'">' +
-        '<h3>'+esc(p.nombre)+' <span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></h3>' +
+        '<h3>'+esc(p.nombre)+' '+etq+' <span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></h3>' +
         '<div class="mn-kpi">' +
           '<div class="k"><b>'+fmt(p.pvPower,2)+' <small>kW</small></b><small>Solar</small></div>' +
-          '<div class="k"><b>'+fmt(p.loadPower,0)+' <small>W</small></b><small>Carga</small></div>' +
+          '<div class="k">'+consumo+'</div>' +
           '<div class="k"><b>'+fmt(p.pvDayEnergy/1000,2)+' <small>kWh</small></b><small>Hoy</small></div>' +
           '<div class="k"><b>'+fmt(p.pvTotalEnergy,0)+' <small>kWh</small></b><small>Total</small></div>' +
         '</div>' +
@@ -286,7 +338,8 @@
   function fetchLista(){
     fetch('/api/monitoreo/plantas').then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
-      pintarLista(d.plantas);
+      plantasTodas = d.plantas || [];
+      aplicarFiltro();          // respeta el filtro activo
       setEstado(true, d.plantas.length + ' plantas');
     }).catch(function(e){
       var msg = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'Sin conexión al monitoreo';
@@ -1107,6 +1160,7 @@
 
   window.addEventListener('resize', function(){ if (miChart) miChart.resize(); });
 
+  initFiltro();
   fetchLista();
   timerLista = setInterval(fetchLista, 10000);
 })();
