@@ -2690,20 +2690,17 @@ CAMPOS_NOOR = [
     ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Corriente de descarga solicitada", "A", "#E8C33D"),
     # --- campos que la API ya devuelve y el panel no mostraba ---
     ("batSoh", "batterySoh", 11488, "Salud de batería (SOH)", "%", "#9B7EDE"),
-    ("pv1Voltage", "pv1Voltage", 11468, "Voltaje PV1", "V", "#F2C94C"),
-    ("pv2Voltage", "pv2Voltage", 11469, "Voltaje PV2", "V", "#F2994A"),
-    ("pv3Voltage", "pv3Voltage", 11470, "Voltaje PV3", "V", "#EB5757"),
-    ("pv1Current", "pv1Current", 11471, "Corriente PV1", "A", "#56CCF2"),
-    ("pv2Current", "pv2Current", 11472, "Corriente PV2", "A", "#2D9CDB"),
-    ("pv3Current", "pv3Current", 11473, "Corriente PV3", "A", "#2F80ED"),
-    ("gridVoltageA", "aPhaseGridVoltage", 11480, "Voltaje red fase A", "V", "#BB6BD9"),
-    ("gridVoltageB", "bPhaseGridVoltage", 11481, "Voltaje red fase B", "V", "#9B51E0"),
-    ("gridCurrentA", "aPhaseGridCurrent", 11482, "Corriente red fase A", "A", "#27AE60"),
-    ("gridCurrentB", "bPhaseGridCurrent", 11483, "Corriente red fase B", "A", "#219653"),
-    ("loadVoltageA", "aPhaseLoadVoltage", 11463, "Voltaje carga fase A", "V", "#F2C94C"),
-    ("loadVoltageB", "bPhaseLoadVoltage", 11464, "Voltaje carga fase B", "V", "#F2994A"),
-    ("loadCurrentA", "aPhaseLoadCurrent", 11465, "Corriente carga fase A", "A", "#56CCF2"),
-    ("loadCurrentB", "bPhaseLoadCurrent", 11466, "Corriente carga fase B", "A", "#2D9CDB"),
+    # --- strings de PV: van como UNA sola serie agregada, no por string ---
+    # El equipo reporta cada entrada por separado (PV1/PV2/PV3) pero al cliente le
+    # interesa el total del sistema: se suman voltajes y corrientes en una sola
+    # curva. Mostrar 6 series de strings solo llenaba la leyenda.
+    ("pvVoltage", "pvVoltage", 11468, "Voltaje PV", "V", "#F2C94C"),
+    ("pvCurrent", "pvCurrent", 11471, "Corriente PV", "A", "#56CCF2"),
+    # fases de red y de carga: también agregadas (mismo criterio que PV)
+    ("gridVoltage", "aPhaseGridVoltage", 11480, "Voltaje red", "V", "#BB6BD9"),
+    ("gridCurrent", "aPhaseGridCurrent", 11482, "Corriente red", "A", "#27AE60"),
+    ("loadVoltage", "aPhaseLoadVoltage", 11463, "Voltaje carga", "V", "#F2994A"),
+    ("loadCurrent", "aPhaseLoadCurrent", 11465, "Corriente carga", "A", "#2D9CDB"),
 ]
 # Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
 LIMITE_DIAS_NOOR = 10
@@ -2776,14 +2773,43 @@ def _normalizar_punto(p: dict) -> dict:
 
     Algunas familias (medidores WEXTS) no traen `pvPower` pero sí `allLoadPower`;
     se conservan los campos propios del equipo además de los normalizados.
+
+    Los strings de PV se devuelven AGREGADOS: `pvVoltage` = suma de PV1+PV2+PV3.
+    Al cliente le sirve el total del sistema, no cada entrada por separado.
     """
     fila = {"time": p.get("time")}
+    agregadas = {"pvVoltage", "pvCurrent", "gridVoltage", "gridCurrent",
+                 "loadVoltage", "loadCurrent"}
     for clave, campo_noor, _i, _n, _u, _c in CAMPOS_NOOR:
+        if clave in agregadas:
+            continue          # se calculan agregados más abajo
         v = p.get(campo_noor)
         try:
             fila[clave] = round(float(v), 3) if v is not None else None
         except (TypeError, ValueError):
             fila[clave] = None
+
+    # suma de las entradas de cada magnitud en UNA sola serie
+    grupos = (
+        ("pvVoltage", ("pv1Voltage", "pv2Voltage", "pv3Voltage")),
+        ("pvCurrent", ("pv1Current", "pv2Current", "pv3Current")),
+        ("gridVoltage", ("aPhaseGridVoltage", "bPhaseGridVoltage", "cPhaseGridVoltage")),
+        ("gridCurrent", ("aPhaseGridCurrent", "bPhaseGridCurrent", "cPhaseGridCurrent")),
+        ("loadVoltage", ("aPhaseLoadVoltage", "bPhaseLoadVoltage", "cPhaseLoadVoltage")),
+        ("loadCurrent", ("aPhaseLoadCurrent", "bPhaseLoadCurrent", "cPhaseLoadCurrent")),
+    )
+    for clave, campos in grupos:
+        total, hay = 0.0, False
+        for c in campos:
+            raw = p.get(c)
+            if raw is None:
+                continue
+            try:
+                total += float(raw)
+            except (TypeError, ValueError):
+                continue
+            hay = True
+        fila[clave] = round(total, 3) if hay else None
     return fila
 
 
