@@ -2188,6 +2188,26 @@ def _valores_vivo(home: dict) -> dict:
     }
 
 
+def _clima_planta(pinfo: dict) -> dict | None:
+    """Clima actual de la planta, usando sus coordenadas (caché 10 min)."""
+    from . import cache_noor, clima as _clima
+    lat = pinfo.get("latitude")
+    lon = pinfo.get("longitude")
+    if lat is None or lon is None:
+        return None
+    try:
+        clave = f"clima_{round(float(lat), 3)}_{round(float(lon), 3)}"
+    except (TypeError, ValueError):
+        return None
+    guardado = cache_noor.get(clave, 600)
+    if guardado is not None:
+        return guardado
+    dato = _clima.clima(lat, lon)
+    if dato:
+        cache_noor.set(clave, dato)
+    return dato
+
+
 def _noor_home(plant_id: int) -> dict:
     """Pantalla de inicio consolidada de la planta, con caché corto.
 
@@ -2540,6 +2560,7 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
                      "equipos": home.get("equipos"),
+                     "clima": _clima_planta(pinfo),
                      "equiposDeclarados": home.get("equiposDeclarados"),
                      "equiposFaltan": home.get("equiposFaltan"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",
@@ -2667,6 +2688,22 @@ CAMPOS_NOOR = [
     ("soc", "batSoc", 111937, "Estado de carga (SOC)", "%", "#7CCB5E"),
     ("requestChargeCurrent", "batChargeCurrentLimit", 111939, "Corriente de carga solicitada", "A", "#1E4E8C"),
     ("requestDisChargeCurrent", "batDisChargeCurrentLimit", 111940, "Corriente de descarga solicitada", "A", "#E8C33D"),
+    # --- campos que la API ya devuelve y el panel no mostraba ---
+    ("batSoh", "batterySoh", 11488, "Salud de batería (SOH)", "%", "#9B7EDE"),
+    ("pv1Voltage", "pv1Voltage", 11468, "Voltaje PV1", "V", "#F2C94C"),
+    ("pv2Voltage", "pv2Voltage", 11469, "Voltaje PV2", "V", "#F2994A"),
+    ("pv3Voltage", "pv3Voltage", 11470, "Voltaje PV3", "V", "#EB5757"),
+    ("pv1Current", "pv1Current", 11471, "Corriente PV1", "A", "#56CCF2"),
+    ("pv2Current", "pv2Current", 11472, "Corriente PV2", "A", "#2D9CDB"),
+    ("pv3Current", "pv3Current", 11473, "Corriente PV3", "A", "#2F80ED"),
+    ("gridVoltageA", "aPhaseGridVoltage", 11480, "Voltaje red fase A", "V", "#BB6BD9"),
+    ("gridVoltageB", "bPhaseGridVoltage", 11481, "Voltaje red fase B", "V", "#9B51E0"),
+    ("gridCurrentA", "aPhaseGridCurrent", 11482, "Corriente red fase A", "A", "#27AE60"),
+    ("gridCurrentB", "bPhaseGridCurrent", 11483, "Corriente red fase B", "A", "#219653"),
+    ("loadVoltageA", "aPhaseLoadVoltage", 11463, "Voltaje carga fase A", "V", "#F2C94C"),
+    ("loadVoltageB", "bPhaseLoadVoltage", 11464, "Voltaje carga fase B", "V", "#F2994A"),
+    ("loadCurrentA", "aPhaseLoadCurrent", 11465, "Corriente carga fase A", "A", "#56CCF2"),
+    ("loadCurrentB", "bPhaseLoadCurrent", 11466, "Corriente carga fase B", "A", "#2D9CDB"),
 ]
 # Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
 LIMITE_DIAS_NOOR = 10

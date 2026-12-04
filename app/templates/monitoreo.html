@@ -27,6 +27,12 @@
   .mn-chip{font-size:11.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--card2);color:var(--txt);border:1px solid var(--line)}
   .mn-chip.modo{background:var(--info-bg);color:var(--info)}
   .mn-chip.sistema{background:var(--ok-bg);color:var(--ok)}
+  .mn-chip.clima{background:var(--info-bg);color:var(--info);gap:5px}
+  .mn-chip.clima.soleado{background:rgba(242,169,59,.14);color:#e8a33d}
+  .mn-chip.clima.nublado{background:rgba(148,163,184,.16);color:#94a3b8}
+  .mn-chip.clima.lluvia{background:rgba(59,130,246,.16);color:#60a5fa}
+  .mn-chip.clima.tormenta{background:rgba(139,92,246,.18);color:#a78bfa}
+  .mn-chip.clima i{font-size:13px}
   .mn-chip.off{background:var(--bad-bg);color:var(--bad)}
   .mn-periodos{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card2);flex-wrap:wrap}
   .mn-periodos button{flex:0 0 auto;min-width:64px;padding:6px 12px;border-radius:8px;border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
@@ -166,6 +172,7 @@
           <span id="mnModo" class="mn-chip modo" hidden></span>
           <span id="mnSistema" class="mn-chip sistema" hidden></span>
           <span id="mnEstadoChip" class="mn-chip" hidden></span>
+          <span id="mnClima" class="mn-chip clima" hidden></span>
           <button class="mn-btn" id="mnGeo"><i class="bi bi-geo-alt"></i> <span id="mnGeoTxt">Ubicación</span></button>
           <button class="mn-btn" id="mnVincularBtn" hidden><i class="bi bi-link-45deg"></i> Vincular contrato</button>
         </div>
@@ -419,6 +426,25 @@
       mSis.hidden = false;
       mSis.title = 'El sistema en paralelo declara ' + h.equiposDeclarados +
                    ' inversores pero solo ' + h.equipos + ' reportan datos';
+    }
+    // clima: viene de Open-Meteo (Noor no lo expone); si falla no se muestra nada
+    var mClima = $('#mnClima');
+    var cl = h.clima;
+    if (cl && cl.texto){
+      var icono = cl.lluvia > 0.2 || cl.condicion === 'lluvia' ? 'cloud-rain'
+                : cl.condicion === 'tormenta' ? 'cloud-lightning-rain'
+                : cl.condicion === 'soleado' ? (cl.es_dia ? 'sun' : 'moon-stars')
+                : 'clouds';
+      var temp = (cl.temperatura != null) ? ' · ' + Math.round(cl.temperatura) + '°C' : '';
+      mClima.innerHTML = '<i class="bi bi-' + icono + '"></i> ' + cl.texto + temp;
+      mClima.className = 'mn-chip clima ' + (cl.condicion || 'nublado');
+      mClima.title = (cl.nubosidad != null ? 'Nubosidad ' + cl.nubosidad + '%' : '') +
+                     (cl.humedad != null ? ' · Humedad ' + cl.humedad + '%' : '') +
+                     (cl.viento != null ? ' · Viento ' + cl.viento + ' km/h' : '') +
+                     (cl.lluvia ? ' · Lluvia ' + cl.lluvia + ' mm' : '');
+      mClima.hidden = false;
+    } else {
+      mClima.hidden = true;
     }
     // geolocalización
     var lat = d.planta.latitud, lon = d.planta.longitud;
