@@ -31,6 +31,11 @@
   .mn-periodos{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card2);flex-wrap:wrap}
   .mn-periodos button{flex:0 0 auto;min-width:64px;padding:6px 12px;border-radius:8px;border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
   .mn-periodos button.activo{background:var(--accent);color:var(--on-accent)}
+  .mn-anios{display:flex;gap:6px;margin:-6px 0 12px;flex-wrap:wrap}
+  .mn-anios[hidden]{display:none}
+  .mn-anios button{padding:5px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card2);color:var(--muted);cursor:pointer;font:inherit;font-size:12px;font-weight:700}
+  .mn-anios button:hover{border-color:var(--focus);color:var(--txt)}
+  .mn-anios button.activo{background:var(--accent2,#E8A33D);color:var(--on-accent);border-color:transparent}
   /* 2 columnas: flujo 999 / lateral 400 */
   .mn-cols{display:flex;flex-wrap:wrap;gap:20px;align-items:stretch}
   .mn-col-flow{flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:20px}
@@ -188,8 +193,8 @@
         <button data-p="week">Semana</button>
         <button data-p="month">Mes</button>
         <button data-p="year">Año</button>
-        <button data-p="total">Total</button>
       </div>
+      <div class="mn-anios" id="mnAnios" hidden></div>
       <div class="mn-curva" id="mnCurva"><div class="vacio">Cargando curva de luz…</div></div>
       <div class="cv-leg" id="mnLeg"></div>
       <div class="cv-acc"><button type="button" id="mnLegTodos" class="cv-item">Mostrar todos</button></div>
@@ -302,6 +307,7 @@
     suavizado = {};
     periodoActual = 'today';
     curvaKey = null;
+    anioSel = null; aniosCache = null;      // otra planta, otro histórico
     window.scrollTo(0,0);
     fetchDetalle(true);
     if (timerDetalle) clearInterval(timerDetalle);
@@ -473,6 +479,12 @@
     Array.prototype.forEach.call(document.querySelectorAll('#mnPeriodos button'), function(b){
       b.className = (b.dataset.p === p) ? 'activo' : '';
     });
+    // el selector de años solo tiene sentido en la vista anual
+    var contAnios = $('#mnAnios');
+    if (contAnios){
+      contAnios.hidden = (p !== 'year');
+      if (p === 'year') cargarAnios();
+    }
     initGalaxia();
     var id = plantaActual;
     fetch('/api/monitoreo/planta/'+id+'/energia?periodo='+p).then(function(r){ return r.json(); }).then(function(d){
@@ -538,6 +550,26 @@
     }
   }
   var curvaAbort = null;
+  var anioSel = null;          // año elegido en la vista anual
+  var aniosCache = null;
+  function cargarAnios(){
+    var cont = $('#mnAnios'); if (!cont) return;
+    if (aniosCache){ pintarAnios(aniosCache); return; }
+    var id = plantaActual;
+    fetch('/api/monitoreo/planta/'+id+'/anios').then(function(r){ return r.json(); }).then(function(d){
+      if (id !== plantaActual) return;
+      aniosCache = d.anios || [];
+      pintarAnios(aniosCache);
+    }).catch(function(){});
+  }
+  function pintarAnios(lista){
+    var cont = $('#mnAnios'); if (!cont) return;
+    if (!anioSel || lista.indexOf(anioSel) < 0) anioSel = lista[0] || new Date().getFullYear();
+    cont.innerHTML = lista.map(function(a){
+      return '<button type="button" data-a="'+a+'" class="'+(a === anioSel ? 'activo' : '')+'">'+a+'</button>';
+    }).join('');
+    cont.dataset.wired = '1';
+  }
   function cargarCurva(p){
     if (p === 'total'){ curvaMsg('«Total» no tiene serie horaria. Elige Hoy, Semana, Mes o Año para ver la curva de luz.'); return; }
     var id = plantaActual;
@@ -545,7 +577,9 @@
     if (curvaAbort){ try { curvaAbort.abort(); } catch (e) {} }
     curvaAbort = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var opts = curvaAbort ? { signal: curvaAbort.signal } : {};
-    fetch('/api/monitoreo/planta/'+id+'/chart?periodo='+p, opts).then(function(r){ return r.json(); }).then(function(d){
+    var q = '/api/monitoreo/planta/'+id+'/chart?periodo='+p;
+    if (p === 'year' && anioSel) q += '&anio=' + anioSel;
+    fetch(q, opts).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
       if (id !== plantaActual || p !== periodoActual) return;
       pintarCurva(d.serie || [], d.campos || [], p);
@@ -1044,6 +1078,20 @@
   Array.prototype.forEach.call(document.querySelectorAll('#mnPeriodos button'), function(b){
     b.addEventListener('click', function(){ cargarPeriodo(b.dataset.p); });
   });
+  (function(){
+    var cont = $('#mnAnios');
+    if (!cont) return;
+    cont.addEventListener('click', function(ev){
+      var b = ev.target.closest('button[data-a]'); if (!b) return;
+      var a = Number(b.getAttribute('data-a'));
+      if (a === anioSel) return;
+      anioSel = a;
+      Array.prototype.forEach.call(cont.querySelectorAll('button'), function(x){
+        x.className = (Number(x.getAttribute('data-a')) === a) ? 'activo' : '';
+      });
+      cargarCurva('year');
+    });
+  })();
   $('#mnVincularBtn').addEventListener('click', function(){ $('#mnVincular').hidden = false; cargarContratos(); });
   $('#mnVincularOk').addEventListener('click', function(){
     var nic = $('#mnContratoSel').value;

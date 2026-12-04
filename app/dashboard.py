@@ -2522,12 +2522,13 @@ def _dias_faltantes(serial: str, desde: datetime, hasta: datetime) -> list:
 
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
 def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
-                        fuente: str = "noor") -> JSONResponse:
+                        fuente: str = "noor", anio: int | None = None) -> JSONResponse:
     """Serie temporal de potencia (producción/consumo/red/batería).
 
     Fuente `noor` (por defecto): histórico real cada 5 min desde la nube
     (`data/chart/getChartData` con type=1001, 288 puntos/día).
     Fuente `local`: snapshots propios guardados en `historial_local.db`.
+    `anio`: año concreto para la vista anual (por defecto, el año en curso).
     """
     requiere_modulo(request, "monitoreo")
     try:
@@ -2548,7 +2549,18 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
             elif periodo == "month":
                 serie_salida = _serie_cacheada(serial, hoy.replace(day=1), hoy)
             elif periodo == "year":
-                serie_salida = _serie_cacheada(serial, hoy.replace(month=1, day=1), hoy)
+                # año concreto (por defecto el actual); nunca más allá de hoy
+                ref = hoy
+                if anio and anio != hoy.year:
+                    ini_anio = datetime(anio, 1, 1)
+                    fin_anio = min(datetime(anio, 12, 31), hoy)
+                    if ini_anio > hoy:
+                        serie_salida = []
+                    else:
+                        serie_salida = _serie_cacheada(serial, ini_anio, fin_anio)
+                        ref = None
+                if ref is not None:
+                    serie_salida = _serie_cacheada(serial, hoy.replace(month=1, day=1), hoy)
             else:
                 serie_salida = _serie_cacheada(serial, hoy, hoy)
 
@@ -2611,6 +2623,35 @@ def api_monitoreo_precarga_estado(plant_id: int, request: Request) -> JSONRespon
         })
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.get("/api/monitoreo/planta/{plant_id}/anios")
+def api_monitoreo_anios(plant_id: int, request: Request) -> JSONResponse:
+    """Años con histórico disponible en Noor, del más reciente al más viejo.
+
+    Noor guarda datos desde ~2024; consultamos un día de junio de cada año
+    hasta 3 años atrás y nos quedamos con los que traen valores.
+    """
+    requiere_modulo(request, "monitoreo")
+    try:
+        serial = _serial_inversor(plant_id)
+        if not serial:
+            return JSONResponse({"anios": []})
+        hoy = datetime.now()
+        anios = []
+        for anio in range(hoy.year, hoy.year - 5, -1):
+            if anio == hoy.year:
+                anios.append(anio)     # el actual siempre existe
+                continue
+            try:
+                puntos = _noor_rango(serial, datetime(anio, 6, 1), datetime(anio, 6, 3))
+            except Exception:  # noqa: BLE001
+                puntos = []
+            if any(p.get("pvPower") is not None for p in puntos):
+                anios.append(anio)
+        return JSONResponse({"anios": anios})
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"anios": [], "error": str(exc)})
 
 
 # una precarga por serial: {serial: {estado, hechos, total}}
