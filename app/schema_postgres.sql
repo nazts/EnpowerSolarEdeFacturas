@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS proyectos (
     fecha_instalacion   TEXT NOT NULL DEFAULT '',
     asesor              TEXT NOT NULL DEFAULT '',
     notas               TEXT NOT NULL DEFAULT '',
+    latitud             DOUBLE PRECISION,
+    longitud            DOUBLE PRECISION,
     creado_en           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

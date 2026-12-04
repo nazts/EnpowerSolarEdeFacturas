@@ -363,7 +363,9 @@ def migrar(conn: sqlite3.Connection) -> None:
                 pass
         _asegurar_columnas(conn, "usuarios", {"modulos": "TEXT NOT NULL DEFAULT ''",
                                               "modulos_editar": "TEXT NOT NULL DEFAULT ''"})
-        _asegurar_columnas(conn, "proyectos", {"tipo": "TEXT NOT NULL DEFAULT ''"})
+        _asegurar_columnas(conn, "proyectos", {"tipo": "TEXT NOT NULL DEFAULT ''",
+                                               "latitud": "DOUBLE PRECISION",
+                                               "longitud": "DOUBLE PRECISION"})
         _asegurar_columnas(conn, "cotizaciones",
                            {"firma": "TEXT NOT NULL DEFAULT ''", "token": "TEXT",
                             "cliente_doc_tipo": "TEXT NOT NULL DEFAULT 'RNC'",

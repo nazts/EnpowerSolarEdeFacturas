@@ -755,6 +755,64 @@ def mapa_page(request: Request):
 def api_mapa() -> JSONResponse:
     with db.sesion() as conn:
         clientes = db.clientes_mapa(conn)
+        # coordenadas propias del último proyecto de cada cliente, para poder
+        # distinguirlas de las que reporta el equipo en Noor
+        proys = {}
+        try:
+            for r in conn.execute(
+                    "SELECT nic, latitud, longitud FROM proyectos"
+                    " WHERE latitud IS NOT NULL AND longitud IS NOT NULL"
+                    " ORDER BY id"):
+                # en Postgres las filas llegan como dict, en SQLite como tupla
+                if isinstance(r, dict):
+                    proys[r["nic"]] = (r["latitud"], r["longitud"])
+                else:
+                    proys[r[0]] = (r[1], r[2])
+        except Exception:  # noqa: BLE001
+            proys = {}
+    for c in clientes:
+        par = proys.get(c.get("nic"))
+        if par:
+            c["proyecto_lat"], c["proyecto_lon"] = par
+            # El proyecto MANDA sobre la coordenada del contrato, haya vínculo
+            # con Noor o no: si el usuario marcó el punto en el mapa, ese es el
+            # bueno. El contrato solo se rellena al vincular (ver /vincular).
+            c["latitud"], c["longitud"] = par
+            c["ubic_origen"] = "Proyecto"
+        else:
+            c["ubic_origen"] = "Noor" if (c.get("latitud") is not None) else "Sin ubicación"
+
+    # se completa con el estado de monitoreo de la planta Noor vinculada, para
+    # que el mapa muestre los datos reales del sistema solar de cada cliente
+    try:
+        from . import cache_noor, noor
+        plantas = {p.get("id"): p for p in (cache_noor.get("plantas", 300) or [])}
+        if not plantas:
+            lista = noor.lista_plantas()
+            plantas = {p.get("id"): p for p in lista}
+            cache_noor.set("plantas", lista)
+        vinculos = [c for c in clientes if c.get("noor_plant_id")]
+        for c in vinculos:
+            pid = c.get("noor_plant_id")
+            p = plantas.get(pid) or {}
+            c["noor_nombre"] = p.get("plantName")
+            c["noor_instalada"] = p.get("installationData")
+            if p.get("latitude") is not None and p.get("longitude") is not None:
+                c["noor_lat"] = p.get("latitude")
+                c["noor_lon"] = p.get("longitude")
+        for c in vinculos:
+            pid = c.get("noor_plant_id")
+            if not pid:
+                continue
+            try:
+                e = noor.energia_planta(int(pid)) or {}
+            except Exception:  # noqa: BLE001 - una planta caída no tira el mapa
+                e = {}
+            if e:
+                c["noor_potencia"] = e.get("pvPower")
+                c["noor_hoy"] = e.get("pvDayEnergy")
+    except Exception:  # noqa: BLE001 - el monitoreo nunca debe tumbar el mapa
+        pass
     return JSONResponse({"clientes": clientes})
 
 
