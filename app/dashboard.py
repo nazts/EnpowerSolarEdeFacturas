@@ -2189,44 +2189,109 @@ def _valores_vivo(home: dict) -> dict:
 
 
 def _noor_home(plant_id: int) -> dict:
-    """Pantalla de inicio del equipo (modo, sistema, potencias, totales) caché persistente 60s.
+    """Pantalla de inicio consolidada de la planta, con caché corto.
 
-    Prueba los dispositivos de la planta en orden de preferencia (WK primero)
-    hasta encontrar uno del que la API devuelva datos de flujo. Así el flujo de
-    energía funciona también en plantas cuyo inversor no empieza por WK.
+    Una planta puede tener VARIOS inversores (master + slave 1, 2, 3) o varios
+    medidores. La potencia del cliente es la SUMA de todos: leer solo el primero
+    deja el flujo a la mitad (medido en una planta de 2 medidores: 1.64 kW
+    cuando el total real era 2.80 kW).
+
+    Se consulta cada equipo y se suma `originValueMap` (o los campos normales si
+    el equipo no lo publica). El resultado se devuelve con la MISMA forma que la
+    respuesta de un equipo individual, para que el resto del panel no cambie.
     """
     from . import cache_noor, noor
+    from concurrent.futures import ThreadPoolExecutor
     clave = f"home_{plant_id}"
     # 15 s: la app Noor refresca cada ~15 s; con 60 s el panel iba un minuto
     # por detrás y los valores "no concordaban" con lo que veía el usuario
     val = cache_noor.get(clave, 15)
     if val is not None:
         return val
+
     disp = noor.dispositivos_planta(plant_id)
-    candidatos = []
+    candidatos: list[tuple[str, object]] = []
     for d in disp:
         sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
         if not sn:
             continue
-        dtc = d.get("dtc") or ""
-        candidatos.append((sn, dtc))
+        candidatos.append((sn, d.get("dtc") or ""))
     # WK primero (inversores Mgrn), luego el resto
     candidatos.sort(key=lambda x: (0 if str(x[0]).upper().startswith("WK") else 1))
-    val = {}
-    for sn, dtc in candidatos:
+
+    def _uno(item):
+        sn, dtc = item
         try:
-            h = noor.home_planta(sn, dtc) or {}
-        except Exception:  # noqa: BLE001 - un equipo caído no bloquea al siguiente
-            h = {}
-        # sirve si trae alguna potencia útil
-        if any(isinstance(h.get(k), (int, float)) for k in
-               ("pvPower", "loadPower", "gridPower", "batteryPower")):
-            val = h
-            break
-        if not val and h:
-            val = h          # al menos guardamos algo
-    cache_noor.set(clave, val)
-    return val
+            return noor.home_planta(sn, dtc) or {}
+        except Exception:  # noqa: BLE001 - un equipo caído no tira la planta
+            return {}
+
+    # consulta en paralelo: con 3-4 inversores en serie el detalle tardaba segundos
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(candidatos) or 1))) as ex:
+        homes = list(ex.map(_uno, candidatos)) if candidatos else []
+
+    # sólo cuentan los equipos que reportan algún dato de flujo
+    utiles = [h for h in homes
+              if h and (h.get("originValueMap")
+                        or any(isinstance(h.get(k), (int, float))
+                               for k in ("pvPower", "loadPower", "gridPower", "batPower")))]
+
+    if not utiles:
+        val = next((h for h in homes if h), {})
+        cache_noor.set(clave, val)
+        return val
+
+    base = dict(utiles[0])          # modo, sistema, estado y totales del primero
+    if len(utiles) == 1:
+        cache_noor.set(clave, base)
+        return base
+
+    # --- suma de potencias de todos los equipos ---
+    def _n(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    suma = {"PV": 0.0, "LOAD": 0.0, "GRID": 0.0, "BATTERY": 0.0, "GENERATOR": 0.0, "EV": 0.0}
+    suma_campos = {"pvPower": 0.0, "loadPower": 0.0, "gridPower": 0.0, "batPower": 0.0}
+    alguna = {k: False for k in suma}
+    alguna_campo = {k: False for k in suma_campos}
+    soc, voltaje = None, None
+
+    for h in utiles:
+        ov = h.get("originValueMap") or {}
+        for k in suma:
+            v = _n(ov.get(k))
+            if v is not None:
+                suma[k] += v
+                alguna[k] = True
+        for k in suma_campos:
+            v = _n(h.get(k))
+            if v is not None:
+                suma_campos[k] += v
+                alguna_campo[k] = True
+        # SOC/voltaje: el más bajo de las baterías es el más representativo
+        s = _n(h.get("batSoc") if h.get("batSoc") is not None else h.get("soc"))
+        if s is not None:
+            soc = s if soc is None else min(soc, s)
+        vt = _n(h.get("batVoltage") or h.get("batteryVoltage"))
+        if vt is not None:
+            voltaje = vt if voltaje is None else min(voltaje, vt)
+
+    if any(alguna.values()):
+        base["originValueMap"] = {k: (round(v, 3) if alguna[k] else None)
+                                  for k, v in suma.items()}
+    for k in suma_campos:
+        if alguna_campo[k]:
+            base[k] = round(suma_campos[k], 3)
+    if soc is not None:
+        base["batSoc"] = soc
+    if voltaje is not None:
+        base["batVoltage"] = voltaje
+    base["equipos"] = len(utiles)     # nº de equipos sumados (para mostrarlo)
+    cache_noor.set(clave, base)
+    return base
 
 
 def _noor_dispositivos(plant_id: int) -> list[dict]:
@@ -2426,6 +2491,7 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             })(_valores_vivo(home)),
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
+                     "equipos": home.get("equipos"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",
                      # distintas familias exponen el SOC con nombres distintos
                      "soc": home.get("batSoc") if home.get("batSoc") is not None else home.get("soc"),

@@ -397,6 +397,11 @@
     if (h.modo){ mModo.textContent = h.modo; mModo.hidden = false; } else mModo.hidden = true;
     if (h.sistema){ mSis.textContent = h.sistema; mSis.hidden = false; } else mSis.hidden = true;
     if (h.estado){ mEst.textContent = h.estado; mEst.className = 'mn-chip' + (h.estado === 'en línea' ? '' : ' off'); mEst.hidden = false; } else mEst.hidden = true;
+    // nº de equipos sumados (master + esclavos): se muestra junto al sistema
+    if (h.equipos && h.equipos > 1){
+      mSis.textContent = (h.sistema ? h.sistema + ' · ' : '') + h.equipos + ' equipos';
+      mSis.hidden = false;
+    }
     // geolocalización
     var lat = d.planta.latitud, lon = d.planta.longitud;
     if (lat != null && lon != null){
