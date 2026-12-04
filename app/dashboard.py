@@ -2146,6 +2146,48 @@ def _fecha_periodo(periodo: str) -> tuple[int, str]:
     return 1, f"{hoy:%Y-%m-%d}/{hoy:%Y-%m-%d}"
 
 
+def _valores_vivo(home: dict) -> dict:
+    """Extrae las potencias en kW homogeneizadas.
+
+    La app Noor pinta `originValueMap` (lectura instantánea del medidor), NO los
+    campos `pvPower`/`gridPower`/`batPower`, que son promedios del periodo y en
+    los `WEXTS` vienen desfasados (medido: pvPower 1.74 vs PV 2.23; y de paso
+    incluye los paneles que el inversor no ve). Además `originValueMap` trae el
+    signo contrario en GRID y BATTERY:
+      GRID     + importa de red   /  - exporta   (gridPower es al revés)
+      BATTERY  + descarga         /  - carga     (batPower es al revés)
+    Si el equipo no publica `originValueMap` (WK), se usan los campos normales.
+    """
+    ov = home.get("originValueMap") or {}
+
+    def _n(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    if ov:
+        pv = _n(ov.get("PV"))
+        red = _n(ov.get("GRID"))
+        bat = _n(ov.get("BATTERY"))
+        # se invierte el signo para mantener la convención del panel:
+        # red + exporta / -, batería + carga / -
+        return {
+            "pvPower": pv,
+            "loadPower": _n(ov.get("LOAD")),
+            "gridPower": (-red if red is not None else None),
+            "batPower": (-bat if bat is not None else None),
+            "origen": "originValueMap",
+        }
+    return {
+        "pvPower": _n(home.get("pvPower")),
+        "loadPower": _n(home.get("loadPower")),
+        "gridPower": _n(home.get("gridPower")),
+        "batPower": _n(home.get("batPower")),
+        "origen": "campos",
+    }
+
+
 def _noor_home(plant_id: int) -> dict:
     """Pantalla de inicio del equipo (modo, sistema, potencias, totales) caché persistente 60s.
 
@@ -2155,7 +2197,9 @@ def _noor_home(plant_id: int) -> dict:
     """
     from . import cache_noor, noor
     clave = f"home_{plant_id}"
-    val = cache_noor.get(clave, 60)
+    # 15 s: la app Noor refresca cada ~15 s; con 60 s el panel iba un minuto
+    # por detrás y los valores "no concordaban" con lo que veía el usuario
+    val = cache_noor.get(clave, 15)
     if val is not None:
         return val
     disp = noor.dispositivos_planta(plant_id)
@@ -2371,16 +2415,15 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
                        "latitud": latitud if latitud is not None else _num(pinfo.get("latitude")),
                        "longitud": longitud if longitud is not None else _num(pinfo.get("longitude")),
                        "vinculado": nic is not None, "nic": nic, "contrato_nombre": cnombre},
-            "energia": {
-                # el `home` (por inversor) es más fiable en vivo que el agregado
-                # de planta, que llega en 0 en algunas familias
-                "pvPower": home.get("pvPower") if home.get("pvPower") is not None else e.get("pvPower"),
-                "loadPower": home.get("loadPower") if home.get("loadPower") is not None else e.get("loadPower"),
+            "energia": (lambda v: {
+                # valores instantáneos, mismos que pinta la app Noor
+                "pvPower": v["pvPower"],
+                "loadPower": v["loadPower"],
                 "pvDayEnergy": e.get("pvDayEnergy"),
                 "pvTotalEnergy": e.get("pvTotalEnergy"),
-                "batPower": home.get("batPower"),
-                "gridPower": home.get("gridPower"),
-            },
+                "batPower": v["batPower"],
+                "gridPower": v["gridPower"],
+            })(_valores_vivo(home)),
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",
