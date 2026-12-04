@@ -60,3 +60,27 @@ def set(clave: str, datos) -> None:
         con.close()
     except Exception:  # noqa: BLE001
         pass
+
+
+def eliminar(clave: str) -> None:
+    """Borra la entrada para forzar una consulta fresca a la API."""
+    try:
+        con = _conectar()
+        con.execute("DELETE FROM cache_noor WHERE clave = ?", (clave,))
+        con.commit()
+        con.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def limpiar_prefijo(prefijo: str) -> int:
+    """Borra todas las claves que empiecen por `prefijo`. Devuelve cuántas borró."""
+    try:
+        con = _conectar()
+        cur = con.execute("DELETE FROM cache_noor WHERE clave LIKE ?", (prefijo + "%",))
+        n = cur.rowcount
+        con.commit()
+        con.close()
+        return n
+    except Exception:  # noqa: BLE001
+        return 0

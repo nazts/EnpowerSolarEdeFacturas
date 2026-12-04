@@ -374,7 +374,18 @@
 
   function fetchDetalle(inicial){
     if (plantaActual == null) return;
-    fetch('/api/monitoreo/planta/'+plantaActual).then(function(r){ return r.json(); }).then(function(d){
+    // Cada refresco invalida el caché del servidor: así el valor que se pinta
+    // es siempre una lectura nueva de Noor, no la de hace 15 s. Se hace en
+    // segundo plano para no retrasar el pintado.
+    if (!inicial){
+      fetch('/api/monitoreo/planta/'+plantaActual+'/refrescar', {method:'POST', cache:'no-store'})
+        .catch(function(){});
+    }
+    // cache:'no-store' + param único: sin esto el navegador sirve la respuesta
+    // anterior y el panel parece congelado aunque el backend tenga datos nuevos
+    fetch('/api/monitoreo/planta/'+plantaActual+'?t='+Date.now(),
+          {cache:'no-store'})
+      .then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
       pintarDetalle(d, inicial);
     }).catch(function(e){ setEstado(false, 'Error al cargar la planta'); });

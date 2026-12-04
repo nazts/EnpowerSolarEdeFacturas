@@ -2209,6 +2209,10 @@ def _noor_home(plant_id: int) -> dict:
     if val is not None:
         return val
 
+    # Al caducar se BORRA la entrada antes de volver a pedir a Noor: si la
+    # consulta falla a medias, no se queda un valor viejo indefinidamente.
+    cache_noor.eliminar(clave)
+
     disp = noor.dispositivos_planta(plant_id)
     candidatos: list[tuple[str, object]] = []
     for d in disp:
@@ -2514,9 +2518,38 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
                               "dtc": d.get("dtc")} for d in disp],
             "alarmas": alarmas,
             "firmware": firmware,
-        })
+        }, headers={"Cache-Control": "no-store, must-revalidate"})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
         return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+@app.post("/api/monitoreo/planta/{plant_id}/refrescar")
+def api_monitoreo_refrescar(plant_id: int, request: Request) -> JSONResponse:
+    """Invalida el caché de una planta para que la próxima lectura vaya a Noor.
+
+    El panel lo llama en cada refresco automático (cada 10 s): así los valores
+    que se pintan son siempre nuevos, no los de la caché de 15 s.
+    """
+    requiere_modulo(request, "monitoreo")
+    from . import cache_noor
+    cache_noor.eliminar(f"home_{plant_id}")
+    return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/monitoreo/cache/limpiar")
+def api_monitoreo_cache_limpiar(request: Request) -> JSONResponse:
+    """Vacía el caché de Noor (home y series) para forzar datos frescos.
+
+    Útil cuando la app muestra un valor y el panel otro: garantiza que la
+    siguiente lectura va contra la nube y no contra SQLite.
+    """
+    requiere_modulo(request, "monitoreo")
+    from . import cache_noor
+    n_home = cache_noor.limpiar_prefijo("home_")
+    n_chart = cache_noor.limpiar_prefijo("chart1001:")
+    n_plantas = cache_noor.limpiar_prefijo("plantas")
+    return JSONResponse({"ok": True, "borradas": n_home + n_chart + n_plantas},
+                        headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/monitoreo/planta/{plant_id}/energia")
