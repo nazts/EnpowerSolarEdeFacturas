@@ -40,6 +40,10 @@ TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 NOOR_USUARIO = os.environ.get("NOOR_USUARIO", "")
 NOOR_CLAVE = os.environ.get("NOOR_CLAVE", "")
 
+# Livoltek (monitoreo web de las plantas de los clientes)
+LIVOLTEK_USUARIO = os.environ.get("LIVOLTEK_USUARIO", "")
+LIVOLTEK_CLAVE = os.environ.get("LIVOLTEK_CLAVE", "")
+
 # Base de datos: si DATABASE_URL apunta a Postgres (Supabase) se usa esa;
 # si no, el SQLite local de siempre.
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
