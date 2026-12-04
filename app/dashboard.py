@@ -2377,9 +2377,10 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "home": {"modo": home.get("workModelStr"),
                      "sistema": home.get("systemStateStr"),
                      "estado": "en línea" if home.get("online") else "fuera de línea",
-                     "soc": home.get("batSoc"),
+                     # distintas familias exponen el SOC con nombres distintos
+                     "soc": home.get("batSoc") if home.get("batSoc") is not None else home.get("soc"),
                      "potencia_bateria": home.get("batPower"),
-                     "voltaje_bateria": home.get("batteryVoltage"),
+                     "voltaje_bateria": home.get("batteryVoltage") or home.get("batVoltage"),
                      "potencia_red": home.get("gridPower"),
                      "actualizado": home.get("lastUpdateTime"),
                      "modelo": home.get("deviceDesc") or home.get("inverterType")},

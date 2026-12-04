@@ -426,9 +426,12 @@
   }
   function pintarLive(e, inicial){
     var live = $('#mnLive');
+    // carga en kW, venga en W (1500) o ya en kW (1.33)
+    var _c = Number(e.loadPower);
+    var cargaKw = (e.loadPower == null || isNaN(_c)) ? null : (Math.abs(_c) > 50 ? _c / 1000 : _c);
     var items = [
       ['pvPower', 'Solar', 'kW', e.pvPower, 2, COLOR.solar],
-      ['loadPower', 'Carga', 'W', e.loadPower, 0, COLOR.casa],
+      ['loadPower', 'Carga', 'kW', cargaKw, 2, COLOR.casa],
       ['pvDayEnergy', 'Hoy', 'kWh', e.pvDayEnergy != null ? e.pvDayEnergy/1000 : null, 2, COLOR.solar],
       ['pvTotalEnergy', 'Total', 'kWh', e.pvTotalEnergy, 0, COLOR.casa]
     ];
@@ -926,11 +929,18 @@
     var svg = $('#mnFlujoSvg');
     if (!svg.dataset.init){ svg.innerHTML = escenaBase(); svg.dataset.init = '1'; }
     e = e || {}; h = h || {};
-    // potencias reales en kW (convención API: grid+ inyecta, bat+ carga)
-    var pv = Number(e.pvPower) || 0;
-    var carga = (Number(e.loadPower) || 0) / 1000;
-    var red = Number(h.potencia_red) || 0;
-    var bat = Number(h.potencia_bateria) || 0;
+    // Potencias en kW. OJO: `loadPower` viene en W (p. ej. 1500) en algunas
+    // familias y ya en kW (1.33) en otras, como los medidores WEXTS. Se detecta
+    // por magnitud: > 50 se asume vatios y se convierte.
+    function aKw(v){
+      var n = Number(v);
+      if (v == null || isNaN(n)) return 0;
+      return Math.abs(n) > 50 ? n / 1000 : n;
+    }
+    var pv = aKw(e.pvPower);
+    var carga = aKw(e.loadPower);
+    var red = aKw(h.potencia_red);
+    var bat = aKw(h.potencia_bateria);
     var soc = (h.soc != null && !isNaN(h.soc)) ? Number(h.soc) : null;
     var online = h.estado !== 'fuera de línea';
     var offgrid = String(h.sistema || '').toLowerCase().indexOf('off') >= 0;
