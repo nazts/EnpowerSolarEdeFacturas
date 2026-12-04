@@ -1,6 +1,9 @@
 {% extends 'base.html' %}
 {% block titulo %}{{ cliente.nic }} · Enpower Solar{% endblock %}
-{% block estilos %}<style>
+{% block estilos %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
   header{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap;
     padding:16px 26px;border-bottom:1px solid var(--line);background:var(--header-bg)}
   h1{margin:0;font-size:19px;letter-spacing:.3px;white-space:nowrap}
@@ -131,6 +134,16 @@
   .mm-pin{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-30px 0 0 -15px;pointer-events:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
   .mm-attr{position:absolute;right:0;bottom:0;background:rgba(255,255,255,.85);color:#222;font-size:10px;padding:1px 6px;border-radius:6px 0 0 0}
   @media(max-width:860px){.ubic-grid{grid-template-columns:1fr}}
+  /* selector de ubicación del proyecto */
+  .ubic-picker{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+  .ubic-picker legend{padding:0 8px;font-size:12.5px;font-weight:700;color:var(--accent);
+    text-transform:uppercase;letter-spacing:.7px}
+  .ubic-picker-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px}
+  .ubic-picker-datos{display:flex;flex-direction:column;gap:10px}
+  .pr-mapa{height:280px;border-radius:10px;overflow:hidden;border:1px solid var(--line);
+    background:var(--card2)}
+  .pr-mapa.leaflet-container{font:inherit}
+  @media(max-width:860px){.ubic-picker-grid{grid-template-columns:1fr}.pr-mapa{height:220px}}
 </style>
 {% endblock %}
 {% block contenido %}
@@ -315,7 +328,7 @@
       <div class="tabla-wrap">
         <table class="cards">
           <thead><tr><th>Fecha</th><th>Proyecto</th><th>Tipo</th><th>Paneles</th>
-            <th>Potencia (kW)</th><th>Inversores</th><th>Batería</th><th>Asesor</th><th></th></tr></thead>
+            <th>Potencia (kW)</th><th>Inversores</th><th>Batería</th><th>Ubicación</th><th>Asesor</th><th></th></tr></thead>
           <tbody>
           {% for p in proyectos %}
             <tr>
@@ -333,6 +346,13 @@
               <td data-label="Potencia">{% if p.capacidad_instalada is not none %}{{ p.capacidad_instalada }} kW{% else %}—{% endif %}</td>
               <td data-label="Inversores">{{ p.inversores or "—" }}</td>
               <td data-label="Batería">{{ p.bateria or "—" }}{% if p.capacidad_bateria is not none %} · {{ p.capacidad_bateria }} kWh{% endif %}</td>
+              <td data-label="Ubicación">
+                {% if p.latitud is not none and p.longitud is not none %}
+                  <a class="btn-mini" target="_blank" rel="noopener"
+                     href="https://www.google.com/maps?q={{ p.latitud }},{{ p.longitud }}"
+                     title="{{ p.latitud }}, {{ p.longitud }}"><i class="bi bi-geo-alt-fill"></i> Ver</a>
+                {% else %}<span class="muted" style="font-size:12px">—</span>{% endif %}
+              </td>
               <td data-label="Asesor">{{ p.asesor or "—" }}</td>
               <td data-label="" class="num">
                 <form method="post" action="/proyectos/{{ p.id }}/eliminar" onsubmit="return confirm('¿Eliminar este proyecto?')">
@@ -370,6 +390,28 @@
           <div><label for="pr_asesor">Asesor</label><input id="pr_asesor" name="asesor" value="{{ cliente.asesor or '' }}"></div>
         </div>
         <div style="margin-top:12px"><label for="pr_notas">Notas</label><input id="pr_notas" name="notas" placeholder="opcional"></div>
+
+        <fieldset class="ubic-picker">
+          <legend>Ubicación del proyecto</legend>
+          <p class="muted" style="margin:0 0 10px;font-size:12.5px">
+            Haz clic en el mapa para colocar el punto. Si lo dejas vacío se usarán las
+            coordenadas que reporte el equipo en Noor al vincular el contrato.
+          </p>
+          <div class="ubic-picker-grid">
+            <div>
+              <div id="prMapa" class="pr-mapa" aria-label="Mapa para elegir la ubicación"></div>
+            </div>
+            <div class="ubic-picker-datos">
+              <div><label for="pr_lat">Latitud</label>
+                <input id="pr_lat" name="latitud" inputmode="decimal" placeholder="19.4512345"></div>
+              <div><label for="pr_lon">Longitud</label>
+                <input id="pr_lon" name="longitud" inputmode="decimal" placeholder="-70.7412345"></div>
+              <button class="btn" type="button" id="prBuscarDir"><i class="bi bi-search"></i> Buscar por dirección</button>
+              <button class="btn" type="button" id="prLimpiar"><i class="bi bi-x-circle"></i> Limpiar</button>
+            </div>
+          </div>
+        </fieldset>
+
         <p style="margin:16px 0 0;display:flex;gap:10px">
           <button class="btn primario" type="submit">Guardar proyecto</button>
           <button class="btn" type="button" id="btnCancelarProyecto">Cancelar</button>
@@ -473,6 +515,8 @@
   </section>
 </div>
 
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 (function(){
   var bf = document.getElementById('btnFacturas');
@@ -668,6 +712,75 @@
   if(new URLSearchParams(location.search).get('guardado') === '1' && window.toast){
     toast('Equipo e ubicación guardados ✓');
     history.replaceState({}, '', location.pathname);
+  }
+
+  /* ---------- selector de ubicación del proyecto (Leaflet) ---------- */
+  var prMapaEl = document.getElementById('prMapa');
+  if(prMapaEl){
+    var prMap = null, prMarca = null;
+    var latIn = document.getElementById('pr_lat'), lonIn = document.getElementById('pr_lon');
+    var NIC_LAT = {{ (cliente.latitud if cliente.latitud not in (none, '') else 'null') }};
+    var NIC_LON = {{ (cliente.longitud if cliente.longitud not in (none, '') else 'null') }};
+
+    function ponerPunto(lat, lon, centrar){
+      lat = Number(lat); lon = Number(lon);
+      if(!isFinite(lat) || !isFinite(lon)) return;
+      latIn.value = lat.toFixed(7); lonIn.value = lon.toFixed(7);
+      if(!prMap) return;
+      if(!prMarca){
+        prMarca = L.marker([lat, lon], {draggable: true}).addTo(prMap);
+        prMarca.on('dragend', function(e){
+          var p = e.target.getLatLng(); ponerPunto(p.lat, p.lng, false);
+        });
+      } else {
+        prMarca.setLatLng([lat, lon]);
+      }
+      if(centrar !== false) prMap.setView([lat, lon], Math.max(prMap.getZoom(), 16));
+    }
+
+    function iniciarMapa(){
+      if(prMap || typeof L === 'undefined') return;
+      prMap = L.map(prMapaEl, {scrollWheelZoom: true}).setView([19.45, -70.74], 12);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {maxZoom: 19, attribution: '© Esri, Maxar'}).addTo(prMap);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        {maxZoom: 19, opacity: .8}).addTo(prMap);
+      prMap.on('click', function(e){ ponerPunto(e.latlng.lat, e.latlng.lng, false); });
+      // si el cliente ya tiene coordenadas, se parte de ahí
+      if(NIC_LAT !== null && NIC_LON !== null){
+        ponerPunto(NIC_LAT, NIC_LON, true);
+      }
+      setTimeout(function(){ prMap.invalidateSize(); }, 120);
+    }
+
+    // el mapa se crea al abrir el formulario (los contenedores ocultos no miden)
+    var btnP = document.getElementById('btnProyecto');
+    if(btnP) btnP.addEventListener('click', function(){ setTimeout(iniciarMapa, 80); });
+
+    latIn.addEventListener('change', function(){
+      if(latIn.value && lonIn.value) ponerPunto(latIn.value, lonIn.value, true);
+    });
+    lonIn.addEventListener('change', function(){
+      if(latIn.value && lonIn.value) ponerPunto(latIn.value, lonIn.value, true);
+    });
+
+    document.getElementById('prLimpiar').addEventListener('click', function(){
+      latIn.value = ''; lonIn.value = '';
+      if(prMarca && prMap){ prMap.removeLayer(prMarca); prMarca = null; }
+    });
+
+    document.getElementById('prBuscarDir').addEventListener('click', function(){
+      var dir = (document.getElementById('pr_direccion') || {}).value ||
+                {{ (cliente.direccion or '')|tojson }};
+      if(!dir){ if(window.toast) toast('Escribe una dirección primero'); return; }
+      var fd = new FormData(); fd.append('direccion', dir);
+      fetch('/api/geocodificar', {method: 'POST', body: fd})
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if(d && d.ok && d.lat != null){ ponerPunto(d.lat, d.lon, true); }
+          else if(window.toast) toast('No se encontró la dirección');
+        }).catch(function(){ if(window.toast) toast('Error al buscar'); });
+    });
   }
 })();
 </script>

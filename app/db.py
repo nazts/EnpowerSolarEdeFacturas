@@ -147,6 +147,8 @@ CREATE TABLE IF NOT EXISTS proyectos (
     fecha_instalacion   TEXT NOT NULL DEFAULT '',
     asesor              TEXT NOT NULL DEFAULT '',
     notas               TEXT NOT NULL DEFAULT '',
+    latitud             REAL,
+    longitud            REAL,
     creado_en           TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -412,6 +414,11 @@ def migrar(conn: sqlite3.Connection) -> None:
     columnas_proy = {r[1] for r in conn.execute("PRAGMA table_info(proyectos)")}
     if "tipo" not in columnas_proy:
         conn.execute("ALTER TABLE proyectos ADD COLUMN tipo TEXT NOT NULL DEFAULT ''")
+    # coordenadas propias del proyecto: al vincular, mandan sobre las de Noor
+    if "latitud" not in columnas_proy:
+        conn.execute("ALTER TABLE proyectos ADD COLUMN latitud REAL")
+    if "longitud" not in columnas_proy:
+        conn.execute("ALTER TABLE proyectos ADD COLUMN longitud REAL")
     columnas_precios = {r[1] for r in conn.execute("PRAGMA table_info(material_precios)")}
     if "suplidor_id" not in columnas_precios:
         conn.execute("ALTER TABLE material_precios ADD COLUMN suplidor_id INTEGER")
@@ -1256,9 +1263,11 @@ def clientes_mapa(conn: sqlite3.Connection) -> list[dict]:
 # ------------------------------------------------------------------ proyectos
 def crear_proyecto(conn: sqlite3.Connection, datos: dict) -> int:
     campos = ["nic", "nombre", "tipo", "paneles", "capacidad_instalada", "inversores",
-              "bateria", "capacidad_bateria", "fecha_instalacion", "asesor", "notas"]
+              "bateria", "capacidad_bateria", "fecha_instalacion", "asesor", "notas",
+              "latitud", "longitud"]
+    numericos = ("capacidad_instalada", "capacidad_bateria", "latitud", "longitud")
     valores = [datos.get(c) if datos.get(c) not in ("", None) else
-               (None if c in ("capacidad_instalada", "capacidad_bateria") else "")
+               (None if c in numericos else "")
                for c in campos]
     cursor = conn.execute(
         f"INSERT INTO proyectos ({','.join(campos)}) VALUES ({','.join('?' for _ in campos)})",

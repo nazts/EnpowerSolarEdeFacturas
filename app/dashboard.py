@@ -536,7 +536,8 @@ def proyectos_crear(request: Request, nic: str, nombre: str = Form(default=""),
                     inversores: str = Form(default=""), bateria: str = Form(default=""),
                     capacidad_bateria: str = Form(default=""),
                     fecha_instalacion: str = Form(default=""), asesor: str = Form(default=""),
-                    notas: str = Form(default="")):
+                    notas: str = Form(default=""), latitud: str = Form(default=""),
+                    longitud: str = Form(default="")):
     requiere_editar(request, "clientes")
     with db.sesion() as conn:
         if db.obtener_contrato(conn, nic) is None:
@@ -549,6 +550,7 @@ def proyectos_crear(request: Request, nic: str, nombre: str = Form(default=""),
             "capacidad_bateria": _num(capacidad_bateria),
             "fecha_instalacion": fecha_instalacion.strip(),
             "asesor": asesor.strip(), "notas": notas.strip(),
+            "latitud": _num(latitud), "longitud": _num(longitud),
         })
         db.log_evento(conn, "info", f"Proyecto instalado agregado a {nic}", nombre[:60])
     return RedirectResponse(f"/clientes/{nic}#proyectos", status_code=303)
@@ -3241,6 +3243,20 @@ async def api_monitoreo_vincular(request: Request) -> JSONResponse:
                      (plant_id,))
         conn.execute("UPDATE contratos SET noor_plant_id = ? WHERE nic = ?",
                      (plant_id, contrato_nic))
+
+        # Coordenadas al vincular: manda la del PROYECTO elegido. Si el contrato
+        # aún no tiene ubicación, se copia la del proyecto vinculado; si el
+        # proyecto no la tiene, se conserva la que ya traía el contrato (de Noor).
+        coord = conn.execute(
+            "SELECT latitud, longitud FROM proyectos WHERE nic = ?"
+            " AND latitud IS NOT NULL AND longitud IS NOT NULL"
+            " ORDER BY id DESC LIMIT 1", (contrato_nic,)).fetchone()
+        if coord and coord[0] is not None and coord[1] is not None:
+            conn.execute("UPDATE contratos SET latitud = ?, longitud = ? WHERE nic = ?",
+                         (coord[0], coord[1], contrato_nic))
+            db.log_evento(conn, "info",
+                          f"Coordenadas del proyecto aplicadas al contrato {contrato_nic}")
+
         db.log_evento(conn, "info", f"Planta Noor {plant_id} vinculada al contrato {contrato_nic}")
         conn.commit()
     return JSONResponse({"ok": True})
