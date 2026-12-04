@@ -2240,6 +2240,25 @@ def _noor_home(plant_id: int) -> dict:
                         or any(isinstance(h.get(k), (int, float))
                                for k in ("pvPower", "loadPower", "gridPower", "batPower")))]
 
+    # --- señal PV: más de una medición de generación = más de un equipo ---
+    # Un inversor reporta UNA sola lectura PV en su `originDeviceDataList`. Si en
+    # la planta aparecen varias lecturas PV distintas, hay varios equipos
+    # midiendo (master + esclavos), aunque el árbol de dispositivos los liste mal
+    # o no los liste. VERIFICADO en las 51 plantas de la cuenta: las 7 con más de
+    # un equipo devuelven varias lecturas PV y las 44 restantes solo una.
+    def _num_pv(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    mediciones_pv: list[float] = []
+    for h in homes:
+        for d in (h.get("originDeviceDataList") or []):
+            v = _num_pv((d.get("data") or {}).get("PV"))
+            if v is not None:
+                mediciones_pv.append(v)
+
     # --- respaldo por paralelo declarado ---
     # `parallelTotal` dice cuántos equipos tiene el sistema en paralelo según el
     # propio equipo. Puede venir 0 aunque HAYA esclavos (verificado en una planta
@@ -2249,9 +2268,10 @@ def _noor_home(plant_id: int) -> dict:
         parallel = max(int(h.get("parallelTotal") or 0) for h in homes) if homes else 0
     except (TypeError, ValueError):
         parallel = 0
-    esperados = max(len(utiles), parallel)
+    equipos_pv = len(mediciones_pv) if mediciones_pv else 1
+    esperados = max(len(utiles), parallel, equipos_pv)
     if esperados > len(utiles):
-        # hay equipos declarados en paralelo que no aparecieron en el árbol:
+        # hay equipos declarados o midiendo PV que no aparecieron en el árbol:
         # se avisa en la respuesta en vez de sumar a ciegas
         faltan = esperados - len(utiles)
 
@@ -2887,6 +2907,44 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
         if not serial:
             return JSONResponse({"serie": [], "campos": []})
 
+        # TODOS los equipos de la planta: si hay master + esclavos, la curva del
+        # cliente es la SUMA de las series, no la del primero. Leer un solo
+        # serial dibujaba una casa de 3 inversores con un tercio de su potencia.
+        seriales_planta: list[str] = []
+        try:
+            for d in _noor_dispositivos(plant_id):
+                _sn = d.get("deviceSn") or d.get("dataLoggerSn") or ""
+                if _sn and _sn not in seriales_planta:
+                    seriales_planta.append(_sn)
+        except Exception:  # noqa: BLE001
+            seriales_planta = []
+        if serial not in seriales_planta:
+            seriales_planta.insert(0, serial)
+
+        def _serie_multi(desde: datetime, hasta: datetime) -> list[dict]:
+            """Suma en el tiempo las series de todos los equipos de la planta."""
+            acumulado: dict[str, dict] = {}
+            for _sn in seriales_planta:
+                try:
+                    serie_sn = _serie_cacheada(_sn, desde, hasta)
+                except Exception:  # noqa: BLE001 - un equipo caído no tira la serie
+                    serie_sn = []
+                for pt in serie_sn:
+                    t = str(pt.get("time") or "")
+                    if not t:
+                        continue
+                    fila = acumulado.setdefault(t, {"time": pt.get("time")})
+                    for k, v in pt.items():
+                        if k == "time" or v is None:
+                            continue
+                        try:
+                            fila[k] = round((fila.get(k) or 0.0) + float(v), 3)
+                        except (TypeError, ValueError):
+                            continue
+            salida = list(acumulado.values())
+            salida.sort(key=lambda x: str(x.get("time") or ""))
+            return salida
+
         hoy = datetime.now()
 
         def _rango(desde: datetime, hasta: datetime):
@@ -2895,9 +2953,9 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
         serie_salida: list[dict] = []
         if fuente != "local":
             if periodo == "week":
-                serie_salida = _serie_cacheada(serial, hoy - timedelta(days=6), hoy)
+                serie_salida = _serie_multi(hoy - timedelta(days=6), hoy)
             elif periodo == "month":
-                serie_salida = _serie_cacheada(serial, hoy.replace(day=1), hoy)
+                serie_salida = _serie_multi(hoy.replace(day=1), hoy)
             elif periodo == "year":
                 # año concreto (por defecto el actual); nunca más allá de hoy
                 ref = hoy
@@ -2907,12 +2965,12 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
                     if ini_anio > hoy:
                         serie_salida = []
                     else:
-                        serie_salida = _serie_cacheada(serial, ini_anio, fin_anio)
+                        serie_salida = _serie_multi(ini_anio, fin_anio)
                         ref = None
                 if ref is not None:
-                    serie_salida = _serie_cacheada(serial, hoy.replace(month=1, day=1), hoy)
+                    serie_salida = _serie_multi(hoy.replace(month=1, day=1), hoy)
             else:
-                serie_salida = _serie_cacheada(serial, hoy, hoy)
+                serie_salida = _serie_multi(hoy, hoy)
 
         # Si Noor no trajo nada, caer al historial propio
         if not serie_salida:
