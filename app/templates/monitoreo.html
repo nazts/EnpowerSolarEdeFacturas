@@ -50,25 +50,57 @@
   .mn-panel > h4{margin:0;font-size:12.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted)}
   .mn-panel .mn-body{padding:0}
   /* lista de plantas */
-  .mn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:16px}
-  .mn-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;cursor:pointer;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease;position:relative}
-  .mn-card:hover{transform:translateY(-2px);border-color:var(--focus);box-shadow:0 6px 18px -8px var(--backdrop)}
-  .mn-card h3{margin:0 0 10px;font-size:15px;display:flex;align-items:center;gap:8px}
-  .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px}
+  .mn-grid{display:flex;flex-direction:column;gap:8px}
+  /* fila de planta: columnas alineadas con la cabecera .mn-thead */
+  .mn-thead,.mn-card{display:grid;grid-template-columns:minmax(200px,2.2fr) auto repeat(4,minmax(78px,1fr)) 24px;align-items:center;gap:14px}
+  .mn-thead{padding:0 18px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:-2px}
+  .mn-thead span{white-space:nowrap}
+  .mn-thead .h-est{visibility:hidden;font-size:10.5px;padding:0 8px;letter-spacing:.5px}
+  .mn-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 18px;cursor:pointer;transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease;position:relative}
+  .mn-card:hover{transform:translateX(2px);border-color:var(--focus);box-shadow:0 4px 14px -8px var(--backdrop)}
+  .mn-card:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+  .mn-id{min-width:0;display:flex;flex-direction:column;gap:5px}
+  .mn-nom{font-size:14.5px;font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mn-sub{display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
+  .mn-sub .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .mn-m{min-width:0;display:flex;flex-direction:column;gap:2px}
+  .mn-m b{font-family:'Genos',monospace;font-variant-numeric:tabular-nums;font-size:17px;font-weight:600;color:var(--txt);line-height:1.1;white-space:nowrap}
+  .mn-m b small{font-size:11px;font-weight:500;color:var(--muted);margin-left:1px}
+  .mn-m b.nd{color:var(--muted)}
+  .mn-m > small{display:none;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .mn-chev{justify-self:end;color:var(--muted);font-size:14px;line-height:1;transition:transform .12s ease,color .12s ease}
+  .mn-card:hover .mn-chev{transform:translateX(3px);color:var(--txt)}
+  .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
   .mn-badge.ok{background:var(--ok-bg);color:var(--ok)}
   .mn-badge.no{background:var(--warn-bg);color:var(--warn)}
-  .mn-tipo{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.4px;border:1px solid}
+  .mn-tipo{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.4px;border:1px solid;white-space:nowrap;flex:0 0 auto}
   .mn-tipo.nuevo{background:var(--ok-bg);color:var(--ok);border-color:transparent}
   .mn-tipo.viejo{background:var(--info-bg,#eaf1fb);color:var(--info,#3E7CB1);border-color:transparent}
+  @media (max-width:900px){
+    .mn-thead{display:none}
+    .mn-card{grid-template-columns:repeat(4,minmax(0,1fr)) 24px;gap:10px 14px;padding:12px 14px}
+    .mn-id{grid-column:1 / 5;grid-row:1}
+    .mn-est{grid-column:5;grid-row:1;justify-self:end}
+    .mn-m{grid-row:2}
+    .mn-m > small{display:block}
+    .mn-chev{grid-column:5;grid-row:2}
+    .mn-est .mn-badge{font-size:10px}
+  }
+  @media (max-width:560px){
+    .mn-card{grid-template-columns:repeat(2,minmax(0,1fr)) 24px}
+    .mn-id{grid-column:1 / 3}
+    .mn-est{grid-column:3}
+    .mn-chev{grid-column:3;grid-row:2 / 4;align-self:center}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .mn-card,.mn-chev{transition:none}
+    .mn-card:hover,.mn-card:hover .mn-chev{transform:none}
+  }
   .mn-filtro{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
   .mn-filtro .lbl{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;font-weight:700;margin-right:2px}
   .mn-filtro button{padding:5px 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer;font:inherit;font-size:12px;font-weight:600}
   .mn-filtro button:hover{border-color:var(--focus);color:var(--txt)}
   .mn-filtro button.activo{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
-  .mn-kpi{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .mn-kpi .k{padding:9px 11px;border-radius:12px;background:var(--card2)}
-  .mn-kpi .k b{display:block;font-family:'Genos',monospace;font-size:21px;font-weight:600;color:var(--txt);line-height:1.05}
-  .mn-kpi .k small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
   .mn-fila{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
   /* detalle */
   /* escena SCADA de flujo (tarjetas + líneas direccionales) */
@@ -281,26 +313,38 @@
   function pintarLista(plantas){
     var g = $('#mnGrid');
     if (!plantas || !plantas.length){ g.innerHTML = '<div class="mn-vacio">Sin plantas aún.</div>'; return; }
-    g.innerHTML = plantas.map(function(p){
+    function met(valor, unidad, etiqueta, sinDato){
+      return '<div class="mn-m">' +
+        (sinDato ? '<b class="nd">— <small>'+unidad+'</small></b>' : '<b>'+valor+' <small>'+unidad+'</small></b>') +
+        '<small>'+etiqueta+'</small></div>';
+    }
+    var cab = '<div class="mn-thead" aria-hidden="true">' +
+      '<span>Planta</span><span class="h-est mn-badge">Vinculado</span>' +
+      '<span>Solar</span><span>Consumo</span><span>Hoy</span><span>Total</span><span></span></div>';
+    g.innerHTML = cab + plantas.map(function(p){
       var tipo = p.tipoInversor;
       var etq = tipo === 'nuevo' ? '<span class="mn-tipo nuevo" title="Inversor nuevo (serie WK)">Nuevo</span>'
               : (tipo === 'viejo' ? '<span class="mn-tipo viejo" title="Inversor antiguo / medidor">Antiguo</span>' : '');
-      var consumo = (p.consumoDia == null || isNaN(p.consumoDia))
-        ? '<b style="color:var(--muted)">— <small>kWh</small></b><small>Sin dato</small>'
-        : '<b>'+fmt(p.consumoDia,2)+' <small>kWh</small></b><small>Consumo</small>';
-      return '<div class="mn-card" data-id="'+p.id+'">' +
-        '<h3>'+esc(p.nombre)+' '+etq+' <span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></h3>' +
-        '<div class="mn-kpi">' +
-          '<div class="k"><b>'+fmt(p.pvPower,2)+' <small>kW</small></b><small>Solar</small></div>' +
-          '<div class="k">'+consumo+'</div>' +
-          '<div class="k"><b>'+fmt(p.pvDayEnergy/1000,2)+' <small>kWh</small></b><small>Hoy</small></div>' +
-          '<div class="k"><b>'+fmt(p.pvTotalEnergy,0)+' <small>kWh</small></b><small>Total</small></div>' +
-        '</div>' +
-        '<div class="mn-fila"><span>'+(p.contrato_nombre ? 'Contrato: '+esc(p.contrato_nombre) : 'Sin contrato')+'</span><span>'+(p.nic?('NIC '+esc(p.nic)):'')+'</span></div>' +
+      var det = p.nic ? 'NIC '+esc(p.nic) : '';
+      if (p.contrato_nombre) det += (det ? ' · ' : '') + 'Contrato: '+esc(p.contrato_nombre);
+      if (!det) det = 'Sin contrato';
+      var sinCons = (p.consumoDia == null || isNaN(p.consumoDia));
+      return '<div class="mn-card mn-item" data-id="'+p.id+'" role="button" tabindex="0">' +
+        '<div class="mn-id"><span class="mn-nom" title="'+esc(p.nombre)+'">'+esc(p.nombre)+'</span>' +
+          '<span class="mn-sub">'+etq+'<span class="t">'+det+'</span></span></div>' +
+        '<div class="mn-est"><span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></div>' +
+        met(fmt(p.pvPower,2), 'kW', 'Solar', false) +
+        met(fmt(p.consumoDia,2), 'kWh', sinCons ? 'Sin dato' : 'Consumo', sinCons) +
+        met(fmt(p.pvDayEnergy/1000,2), 'kWh', 'Hoy', false) +
+        met(fmt(p.pvTotalEnergy,0), 'kWh', 'Total', false) +
+        '<i class="bi bi-chevron-right mn-chev" aria-hidden="true"></i>' +
       '</div>';
     }).join('');
     Array.prototype.forEach.call(g.querySelectorAll('.mn-card'), function(c){
       c.addEventListener('click', function(){ abrirDetalle(Number(c.dataset.id)); });
+      c.addEventListener('keydown', function(ev){
+        if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); abrirDetalle(Number(c.dataset.id)); }
+      });
     });
   }
 
