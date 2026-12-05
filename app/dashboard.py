@@ -66,6 +66,7 @@ async def _ciclo(_app):
     """Al arrancar el panel enciende el reloj interno de la corrida diaria."""
     from . import agenda
     agenda.arrancar()
+    _arrancar_precarga_inicial()
     yield
 
 
@@ -321,6 +322,31 @@ def _preparar() -> None:
         purgados = db.purgar_papelera(conn)
         if purgados:
             print(f"[papelera] eliminados definitivamente: {', '.join(purgados)}")
+
+    # la precarga global se lanza desde el lifespan (_arrancar_precarga_inicial)
+
+
+def _arrancar_precarga_inicial() -> None:
+    """Lanza la precarga de todas las plantas 20 s después de arrancar.
+
+    Se llama desde el lifespan. Se espera un poco para no competir con el
+    arranque del servidor ni con las primeras peticiones del usuario.
+    """
+    def _run():
+        time.sleep(20)
+        try:
+            if _GLOBAL.get("estado") != "corriendo":
+                _GLOBAL.update({"estado": "corriendo", "hechas": 0, "dias": 0,
+                                "dias_hechos": 0})
+                _precargar_todas()
+        except Exception:  # noqa: BLE001 - nunca debe impedir que la app arranque
+            pass
+
+    try:
+        from threading import Thread
+        Thread(target=_run, daemon=True).start()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 @app.get("/login")
@@ -3367,6 +3393,108 @@ def _precargar_anio(serial: str) -> None:
         estado["estado"] = "listo"
     except Exception as exc:  # noqa: BLE001 - la precarga nunca debe romper nada
         estado["estado"] = f"error: {exc}"
+
+
+# ------------------------------------------------- precarga global (todas)
+_GLOBAL = {"estado": "idle", "plantas": 0, "hechas": 0, "serial": "", "dias": 0,
+           "dias_hechos": 0, "iniciada": None}
+
+
+def _seriales_de_todas() -> list[tuple[str, str]]:
+    """[(serial, nombre)] de todas las plantas, una por planta."""
+    from . import noor
+    salida: list[tuple[str, str]] = []
+    try:
+        for p in noor.lista_plantas():
+            pid = p.get("id")
+            if not pid:
+                continue
+            try:
+                sn = _serial_inversor(int(pid))
+            except Exception:  # noqa: BLE001
+                sn = ""
+            if sn:
+                salida.append((sn, p.get("plantName") or str(pid)))
+    except Exception:  # noqa: BLE001
+        pass
+    return salida
+
+
+def _precargar_todas() -> None:
+    """Llena el caché de TODAS las plantas, de la más reciente hacia atrás.
+
+    Se ejecuta en un hilo de fondo al arrancar el servidor y bajo demanda. Con el
+    caché lleno, entrar a una planta muestra la gráfica al instante en vez de
+    esperar ~95 s de consultas a Noor.
+    """
+    from . import cache_noor
+    hoy = datetime.now()
+    desde = hoy.replace(month=1, day=1)
+    _GLOBAL.update({"estado": "corriendo", "hechas": 0, "dias": 0,
+                    "dias_hechos": 0, "iniciada": datetime.now().isoformat(timespec="seconds")})
+    seriales = _seriales_de_todas()
+    _GLOBAL["plantas"] = len(seriales)
+    for serial, nombre in seriales:
+        if _GLOBAL.get("estado") == "cancelado":
+            return
+        _GLOBAL["serial"] = nombre
+        try:
+            # primero el día de hoy y la semana: es lo que se mira al entrar.
+            # Se usa _serie_cacheada (no _noor_rango) porque es la que GUARDA
+            # cada día en el caché; _noor_rango solo devuelve los puntos.
+            for rango_ini in (hoy, hoy - timedelta(days=6)):
+                try:
+                    _serie_cacheada(serial, rango_ini, hoy)
+                except Exception:  # noqa: BLE001
+                    pass
+            faltan = _dias_faltantes(serial, desde, hoy)
+            _GLOBAL["dias"] += len(faltan)
+            faltan.sort(reverse=True)          # lo reciente primero
+            while faltan:
+                bloque = faltan[:LIMITE_DIAS_NOOR]
+                inicio = datetime.combine(min(bloque), datetime.min.time())
+                fin = datetime.combine(max(bloque), datetime.min.time())
+                # _serie_cacheada guarda cada día en caché_noor.db
+                try:
+                    _serie_cacheada(serial, inicio, fin)
+                except Exception:  # noqa: BLE001 - un bloque caído no tira el resto
+                    pass
+                faltan = faltan[len(bloque):]
+                _GLOBAL["dias_hechos"] += len(bloque)
+                # pausa corta para no saturar la API de Noor
+                time.sleep(0.25)
+        except Exception:  # noqa: BLE001 - una planta caída no detiene el resto
+            pass
+        _GLOBAL["hechas"] += 1
+    _GLOBAL.update({"estado": "listo", "serial": ""})
+
+
+@app.post("/api/monitoreo/precarga-todas")
+def api_precarga_todas(request: Request) -> JSONResponse:
+    """Lanza la precarga de todas las plantas (en segundo plano)."""
+    requiere_modulo(request, "monitoreo")
+    requiere_editar(request, "monitoreo")
+    from threading import Thread
+    if _GLOBAL.get("estado") == "corriendo":
+        return JSONResponse({"ok": True, "ya_corria": True, **_GLOBAL})
+    _GLOBAL.update({"estado": "corriendo", "hechas": 0, "dias": 0, "dias_hechos": 0})
+    Thread(target=_precargar_todas, daemon=True).start()
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/monitoreo/precarga-todas")
+def api_precarga_todas_estado() -> JSONResponse:
+    """Progreso de la precarga global."""
+    return JSONResponse(dict(_GLOBAL))
+
+
+@app.post("/api/monitoreo/precarga-todas/cancelar")
+def api_precarga_todas_cancelar(request: Request) -> JSONResponse:
+    requiere_modulo(request, "monitoreo")
+    requiere_editar(request, "monitoreo")
+    if _GLOBAL.get("estado") == "corriendo":
+        _GLOBAL["estado"] = "cancelado"
+    return JSONResponse({"ok": True})
 
 
 @app.post("/api/monitoreo/planta/{plant_id}/precarga")
