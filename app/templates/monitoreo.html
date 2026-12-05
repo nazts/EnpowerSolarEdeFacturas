@@ -73,9 +73,6 @@
   .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
   .mn-badge.ok{background:var(--ok-bg);color:var(--ok)}
   .mn-badge.no{background:var(--warn-bg);color:var(--warn)}
-  .mn-tipo{font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;text-transform:uppercase;letter-spacing:.4px;border:1px solid;white-space:nowrap;flex:0 0 auto}
-  .mn-tipo.nuevo{background:var(--ok-bg);color:var(--ok);border-color:transparent}
-  .mn-tipo.viejo{background:var(--info-bg,#eaf1fb);color:var(--info,#3E7CB1);border-color:transparent}
   @media (max-width:900px){
     .mn-thead{display:none}
     .mn-card{grid-template-columns:repeat(4,minmax(0,1fr)) 24px;gap:10px 14px;padding:12px 14px}
@@ -322,16 +319,13 @@
       '<span>Planta</span><span class="h-est mn-badge">Vinculado</span>' +
       '<span>Solar</span><span>Consumo</span><span>Hoy</span><span>Total</span><span></span></div>';
     g.innerHTML = cab + plantas.map(function(p){
-      var tipo = p.tipoInversor;
-      var etq = tipo === 'nuevo' ? '<span class="mn-tipo nuevo" title="Inversor nuevo (serie WK)">Nuevo</span>'
-              : (tipo === 'viejo' ? '<span class="mn-tipo viejo" title="Inversor antiguo / medidor">Antiguo</span>' : '');
       var det = p.nic ? 'NIC '+esc(p.nic) : '';
       if (p.contrato_nombre) det += (det ? ' · ' : '') + 'Contrato: '+esc(p.contrato_nombre);
       if (!det) det = 'Sin contrato';
       var sinCons = (p.consumoDia == null || isNaN(p.consumoDia));
       return '<div class="mn-card mn-item" data-id="'+p.id+'" role="button" tabindex="0">' +
         '<div class="mn-id"><span class="mn-nom" title="'+esc(p.nombre)+'">'+esc(p.nombre)+'</span>' +
-          '<span class="mn-sub">'+etq+'<span class="t">'+det+'</span></span></div>' +
+          '<span class="mn-sub"><span class="t">'+det+'</span></span></div>' +
         '<div class="mn-est"><span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></div>' +
         met(fmt(p.pvPower,2), 'kW', 'Solar', false) +
         met(fmt(p.consumoDia,2), 'kWh', sinCons ? 'Sin dato' : 'Consumo', sinCons) +
