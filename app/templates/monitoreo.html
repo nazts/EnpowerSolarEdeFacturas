@@ -53,6 +53,24 @@
   .mn-grid{display:flex;flex-direction:column;gap:8px}
   /* fila de planta: columnas alineadas con la cabecera .mn-thead */
   .mn-thead,.mn-card{display:grid;grid-template-columns:minmax(200px,2.2fr) auto repeat(4,minmax(78px,1fr)) 24px;align-items:center;gap:14px}
+  /* ---- buscador del listado ---- */
+  .mn-buscar{display:flex;align-items:center;gap:9px;background:var(--card);
+    border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:12px;
+    transition:border-color .15s,box-shadow .15s}
+  .mn-buscar:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px rgba(232,163,61,.13)}
+  .mn-buscar > i{font-size:15px;color:var(--muted);flex:0 0 auto}
+  .mn-buscar input{flex:1 1 auto;min-width:0;background:transparent;border:0;outline:none;
+    color:var(--txt);font:inherit;font-size:13.5px}
+  .mn-buscar input::placeholder{color:var(--muted)}
+  .mn-buscar input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+  .mn-buscar-n{font-size:11px;font-weight:700;color:var(--accent);background:var(--card2);
+    border:1px solid var(--line);border-radius:999px;padding:2px 9px;white-space:nowrap;flex:0 0 auto}
+  .mn-buscar-x{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+    border:0;border-radius:7px;background:var(--card2);color:var(--muted);cursor:pointer;
+    font-size:10px;flex:0 0 auto}
+  .mn-buscar-x:hover{background:var(--line);color:var(--txt)}
+  .mn-vacio-b{grid-column:1 / -1;text-align:center;padding:38px 18px;color:var(--muted);font-size:13px}
+  .mn-vacio-b i{display:block;font-size:30px;margin-bottom:8px;opacity:.5}
   .mn-thead{padding:0 18px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:-2px}
   .mn-thead span{white-space:nowrap}
   .mn-thead .h-est{visibility:hidden;font-size:10.5px;padding:0 8px;letter-spacing:.5px}
@@ -230,6 +248,15 @@
 
   <!-- vista lista -->
   <div id="mnLista">
+    <div class="mn-buscar">
+      <i class="bi bi-search" aria-hidden="true"></i>
+      <input id="mnBuscar" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Buscar por planta, NIC o contrato…" aria-label="Buscar planta">
+      <span id="mnBuscarN" class="mn-buscar-n" hidden></span>
+      <button type="button" id="mnBuscarX" class="mn-buscar-x" hidden title="Limpiar búsqueda">
+        <i class="bi bi-x-lg"></i>
+      </button>
+    </div>
     <div class="mn-grid" id="mnGrid"></div>
   </div>
 
@@ -351,9 +378,51 @@
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
 
   // ---- lista ----
+  var listaPlantas = [];        // lista completa, sin filtrar
+  function sinAcentos(t){
+    // el orden importa: se quitan las tildes ANTES de pasar a minúsculas,
+    // porque algunos caracteres acentuados no se descomponen en mayúscula
+    return String(t == null ? '' : t)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+  function filtrarPlantas(){
+    var q = sinAcentos(($('#mnBuscar') && $('#mnBuscar').value) || '').trim();
+    if (!q) return listaPlantas.slice();
+    var terminos = q.split(/\s+/).filter(Boolean);
+    return listaPlantas.filter(function(p){
+      var bolsa = sinAcentos([
+        p.nombre, p.nic, p.contrato_nombre, p.direccion, p.alias
+      ].filter(Boolean).join(' '));
+      return terminos.every(function(t){ return bolsa.indexOf(t) !== -1; });
+    });
+  }
   function pintarLista(plantas){
     var g = $('#mnGrid');
-    if (!plantas || !plantas.length){ g.innerHTML = '<div class="mn-vacio">Sin plantas aún.</div>'; return; }
+    listaPlantas = plantas || [];
+    aplicarBusqueda();
+  }
+  function aplicarBusqueda(){
+    var g = $('#mnGrid');
+    var plantas = filtrarPlantas();
+    var q = ($('#mnBuscar') && $('#mnBuscar').value || '').trim();
+    // contador y boton de limpiar
+    var n = document.getElementById('mnBuscarN');
+    var x = document.getElementById('mnBuscarX');
+    if (n){
+      if (q){ n.hidden = false; n.textContent = plantas.length + ' de ' + listaPlantas.length; }
+      else { n.hidden = true; }
+    }
+    if (x) x.hidden = !q;
+    if (!listaPlantas.length){
+      g.innerHTML = '<div class="mn-vacio">Sin plantas aún.</div>';
+      return;
+    }
+    if (!plantas.length){
+      g.innerHTML = '<div class="mn-vacio-b"><i class="bi bi-search"></i>'
+        + 'Ninguna planta coincide con <b>'+esc(q)+'</b></div>';
+      return;
+    }
     function met(valor, unidad, etiqueta, sinDato){
       return '<div class="mn-m">' +
         (sinDato ? '<b class="nd">— <small>'+unidad+'</small></b>' : '<b>'+valor+' <small>'+unidad+'</small></b>') +
@@ -1412,6 +1481,36 @@
   }
   seguirPrecarga();
   setInterval(seguirPrecarga, 5000);
+
+  // ---- buscador: filtra al escribir, sin recargar ----
+  (function(){
+    var inp = document.getElementById('mnBuscar');
+    var btn = document.getElementById('mnBuscarX');
+    if (!inp) return;
+    var tmr = null;
+    inp.addEventListener('input', function(){
+      if (tmr) clearTimeout(tmr);
+      tmr = setTimeout(aplicarBusqueda, 140);   // suave al teclear
+    });
+    inp.addEventListener('keydown', function(ev){
+      if (ev.key === 'Escape'){ inp.value = ''; aplicarBusqueda(); inp.blur(); }
+      // Enter abre la primera coincidencia
+      if (ev.key === 'Enter'){
+        var primera = document.querySelector('#mnGrid .mn-card');
+        if (primera) abrirDetalle(Number(primera.dataset.id));
+      }
+    });
+    if (btn) btn.addEventListener('click', function(){
+      inp.value = ''; aplicarBusqueda(); inp.focus();
+    });
+    // atajo: "/" enfoca el buscador
+    document.addEventListener('keydown', function(ev){
+      if (ev.key === '/' && document.activeElement !== inp &&
+          !/^(INPUT|TEXTAREA)$/.test((document.activeElement||{}).tagName||'')){
+        ev.preventDefault(); inp.focus();
+      }
+    });
+  })();
 
   fetchLista();
   timerLista = setInterval(fetchLista, 10000);
