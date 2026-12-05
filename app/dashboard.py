@@ -3252,8 +3252,19 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
             seriales_planta.insert(0, serial)
 
         def _serie_multi(desde: datetime, hasta: datetime) -> list[dict]:
-            """Suma en el tiempo las series de todos los equipos de la planta."""
+            """Suma en el tiempo las series de todos los equipos de la planta.
+
+            Solo se SUMAN las magnitudes de potencia/energía (PV, carga, red,
+            batería…). Los campos de ESTADO —SOC, voltaje, SOH— NO se suman: el
+            SOC es un porcentaje de cada batería, y sumarlo daba 200% (3
+            inversores × ~67%). Para esos se toma el MÍNIMO del banco, que es el
+            valor más conservador y el que ve el usuario en la app.
+            """
+            # campos que NUNCA se suman
+            NO_SUMAR = ("soc", "soh", "voltage", "current", "temp", "porcentaje")
             acumulado: dict[str, dict] = {}
+            # para los campos de estado se guarda el mínimo aparte
+            minimos: dict[str, dict] = {}
             for _sn in seriales_planta:
                 try:
                     serie_sn = _serie_cacheada(_sn, desde, hasta)
@@ -3264,13 +3275,26 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
                     if not t:
                         continue
                     fila = acumulado.setdefault(t, {"time": pt.get("time")})
+                    mins = minimos.setdefault(t, {})
                     for k, v in pt.items():
                         if k == "time" or v is None:
                             continue
                         try:
-                            fila[k] = round((fila.get(k) or 0.0) + float(v), 3)
+                            val = float(v)
                         except (TypeError, ValueError):
                             continue
+                        if any(s in k.lower() for s in NO_SUMAR):
+                            # mínimo del banco, no suma
+                            mins[k] = val if k not in mins else min(mins[k], val)
+                            continue
+                        fila[k] = round((fila.get(k) or 0.0) + val, 3)
+            # volcar los mínimos en su fila
+            for t, mins in minimos.items():
+                fila = acumulado.get(t)
+                if not fila:
+                    continue
+                for k, v in mins.items():
+                    fila[k] = round(v, 3)
             salida = list(acumulado.values())
             salida.sort(key=lambda x: str(x.get("time") or ""))
             return salida
