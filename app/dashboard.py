@@ -2668,7 +2668,7 @@ def api_monitoreo_plantas(request: Request) -> JSONResponse:
                 return {}
 
         def _tipo_y_consumo(p):
-            """('nuevo' si hay WK, 'viejo' si no; consumo del día en kWh)."""
+            """('nuevo' si hay WK, 'viejo' si no; consumo del día en kWh; SOC %)."""
             pid = p.get("id")
             try:
                 disp = _noor_dispositivos(pid)
@@ -2676,24 +2676,56 @@ def api_monitoreo_plantas(request: Request) -> JSONResponse:
                 seriales = [s for s in seriales if s]
                 tipo = "nuevo" if any(s.upper().startswith("WK") for s in seriales) else "viejo"
                 if not seriales:
-                    return tipo, None
+                    return tipo, None, None
+                # SOC de la batería: se lee del `home` de cada equipo y se toma
+                # el mayor de los que reporten (el master suele traerlo)
+                soc = None
+                try:
+                    from . import noor as _noor
+                    for d in disp[:3]:
+                        try:
+                            _sn = d.get("deviceSn")
+                            if not _sn:
+                                continue
+                            h = _noor.home_planta(str(_sn), d.get("dtc")) or {}
+                            v = h.get("batterySoc")
+                            if v is None:
+                                v = h.get("batSoc")
+                            if v is not None:
+                                v = float(v)
+                                if soc is None or v > soc:
+                                    soc = v
+                        except Exception:  # noqa: BLE001
+                            pass
+                except Exception:  # noqa: BLE001
+                    pass
                 hoy = datetime.now().strftime("%Y-%m-%d")
                 data = _noor_periodo(seriales, 1, f"{hoy}/{hoy}")
                 v = data.get("loadElectrical")
-                return tipo, (round(v, 2) if isinstance(v, (int, float)) else None)
+                return tipo, (round(v, 2) if isinstance(v, (int, float)) else None), soc
             except Exception:  # noqa: BLE001
-                return None, None
+                return None, None, None
+
+        def _clima_seguro(p):
+            """Clima actual en las coordenadas de la planta (None si no hay)."""
+            try:
+                from .clima import clima
+                return clima(_num(p.get("latitude")), _num(p.get("longitude")))
+            except Exception:  # noqa: BLE001
+                return None
 
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=12) as ex:
             energias = list(ex.map(_energia_segura, [p.get("id") for p in plantas]))
         with ThreadPoolExecutor(max_workers=8) as ex:
             tipos = list(ex.map(_tipo_y_consumo, plantas))
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            climas = list(ex.map(_clima_seguro, plantas))
         salida = []
-        for p, e, tc in zip(plantas, energias, tipos):
+        for p, e, tc, cl in zip(plantas, energias, tipos, climas):
             pid = p.get("id")
             nic, cnombre = vinculos.get(pid, (None, None))
-            tipo, consumo_dia = tc
+            tipo, consumo_dia, soc = tc
             salida.append({
                 "id": pid,
                 "nombre": p.get("plantName") or f"Planta {pid}",
@@ -2709,6 +2741,8 @@ def api_monitoreo_plantas(request: Request) -> JSONResponse:
                 "vinculado": nic is not None,
                 "nic": nic,
                 "contrato_nombre": cnombre,
+                "soc": soc,
+                "clima": cl,
             })
         return JSONResponse({"plantas": salida})
     except Exception as exc:  # noqa: BLE001 - API Noor caída

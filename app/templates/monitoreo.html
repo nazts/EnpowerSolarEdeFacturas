@@ -64,6 +64,11 @@
   .mn-sub{display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
   .mn-sub .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .mn-m{min-width:0;display:flex;flex-direction:column;gap:2px}
+  /* icono delante del valor de cada metrica */
+  .mn-m .mn-ml{display:inline-flex;align-items:center;gap:5px;min-width:0}
+  .mn-m .mn-ml i{font-size:13px;flex:0 0 auto;opacity:.9}
+  .mn-m:hover .mn-ml i{opacity:1}
+  .mn-thead i{font-size:10px;margin-right:3px;opacity:.7}
   .mn-m b{font-family:'Genos',monospace;font-variant-numeric:tabular-nums;font-size:17px;font-weight:600;color:var(--txt);line-height:1.1;white-space:nowrap}
   .mn-m b small{font-size:11px;font-weight:500;color:var(--muted);margin-left:1px}
   .mn-m b.nd{color:var(--muted)}
@@ -354,22 +359,69 @@
         (sinDato ? '<b class="nd">— <small>'+unidad+'</small></b>' : '<b>'+valor+' <small>'+unidad+'</small></b>') +
         '<small>'+etiqueta+'</small></div>';
     }
+    // métrica con icono: el icono va delante del valor y cambia de color según
+    // el estado (SOC bajo = ámbar, clima por condición)
+    function metIco(valor, unidad, etiqueta, icono, sinDato, colorIco, titulo){
+      var b = sinDato ? '<b class="nd">— <small>'+unidad+'</small></b>'
+                      : '<b>'+valor+' <small>'+unidad+'</small></b>';
+      return '<div class="mn-m"'+(titulo?' title="'+esc(titulo)+'"':'')+'>' +
+        '<span class="mn-ml"><i class="bi bi-'+esc(icono)+'" style="color:'+(colorIco||'var(--muted)')+'"></i>'+b+'</span>' +
+        '<small>'+etiqueta+'</small></div>';
+    }
     var cab = '<div class="mn-thead" aria-hidden="true">' +
       '<span>Planta</span><span class="h-est mn-badge">Vinculado</span>' +
-      '<span>Solar</span><span>Consumo</span><span>Hoy</span><span>Total</span><span></span></div>';
+      '<span><i class="bi bi-sun"></i> Solar</span>' +
+      '<span><i class="bi bi-house-door"></i> Consumo</span>' +
+      '<span><i class="bi bi-battery-half"></i> Batería</span>' +
+      '<span><i class="bi bi-cloud-sun"></i> Clima</span><span></span></div>';
     g.innerHTML = cab + plantas.map(function(p){
       var det = p.nic ? 'NIC '+esc(p.nic) : '';
       if (p.contrato_nombre) det += (det ? ' · ' : '') + 'Contrato: '+esc(p.contrato_nombre);
       if (!det) det = 'Sin contrato';
       var sinCons = (p.consumoDia == null || isNaN(p.consumoDia));
+
+      // --- batería (SOC) ---
+      var soc = (p.soc == null || isNaN(p.soc)) ? null : Number(p.soc);
+      var sinSoc = (soc === null);
+      // color del icono según el nivel de carga
+      var icoBat = sinSoc ? 'battery' : (soc >= 80 ? 'battery-full'
+                 : soc >= 50 ? 'battery-half'
+                 : soc >= 20 ? 'battery-low' : 'battery');
+      var colBat = sinSoc ? 'var(--muted)'
+                 : soc >= 50 ? 'var(--ok)'
+                 : soc >= 20 ? 'var(--warn,#e0a02a)' : 'var(--bad,#c0392b)';
+      var etqBat = sinSoc ? 'Sin dato' : 'Batería';
+      var titBat = sinSoc ? 'Esta planta no reporta estado de batería' : ('Carga de batería: ' + soc.toFixed(0) + '%');
+
+      // --- clima ---
+      var cl = p.clima || null;
+      var sinClima = !cl;
+      var icoClima = cl && cl.icono ? cl.icono : 'cloud';
+      var colClima = 'var(--muted)';
+      if (cl){
+        var cnd = String(cl.condicion || '');
+        if (cnd === 'soleado') colClima = '#E8A33D';
+        else if (cnd === 'nublado') colClima = '#6B7F94';
+        else if (cnd === 'lluvia') colClima = '#3E7CB1';
+        else if (cnd === 'tormenta') colClima = '#8B5CF6';
+      }
+      var valClima = sinClima ? null : ((cl.temperatura == null || isNaN(cl.temperatura)) ? '—' : Math.round(cl.temperatura));
+      var titClima = sinClima ? 'Sin datos de clima para esta ubicación'
+        : [cl.texto, (cl.temperatura != null ? Math.round(cl.temperatura)+'°C' : ''),
+           (cl.nubosidad != null ? 'Nubosidad '+Math.round(cl.nubosidad)+'%' : ''),
+           (cl.humedad != null ? 'Humedad '+Math.round(cl.humedad)+'%' : ''),
+           (cl.viento != null ? 'Viento '+Number(cl.viento).toFixed(1)+' km/h' : '')
+          ].filter(Boolean).join(' · ');
+
       return '<div class="mn-card mn-item" data-id="'+p.id+'" role="button" tabindex="0">' +
         '<div class="mn-id"><span class="mn-nom" title="'+esc(p.nombre)+'">'+esc(p.nombre)+'</span>' +
           '<span class="mn-sub"><span class="t">'+det+'</span></span></div>' +
         '<div class="mn-est"><span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></div>' +
-        met(fmt(p.pvPower,2), 'kW', 'Solar', false) +
-        met(fmt(p.consumoDia,2), 'kWh', sinCons ? 'Sin dato' : 'Consumo', sinCons) +
-        met(fmt(p.pvDayEnergy/1000,2), 'kWh', 'Hoy', false) +
-        met(fmt(p.pvTotalEnergy,0), 'kWh', 'Total', false) +
+        metIco(fmt(p.pvPower,2), 'kW', 'Solar', 'sun', false, '#E8A33D', 'Potencia solar actual') +
+        metIco(fmt(p.consumoDia,2), sinCons ? 'kWh' : 'kWh', sinCons ? 'Sin dato' : 'Consumo',
+               'house-door', sinCons, '#2F9E44', sinCons ? 'Sin consumo del día' : 'Consumo del día') +
+        metIco(sinSoc ? '—' : soc.toFixed(0), '%', etqBat, icoBat, sinSoc, colBat, titBat) +
+        metIco(valClima, '°C', sinClima ? 'Sin dato' : 'Clima', icoClima, sinClima, colClima, titClima) +
         '<i class="bi bi-chevron-right mn-chev" aria-hidden="true"></i>' +
       '</div>';
     }).join('');
