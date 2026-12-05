@@ -137,12 +137,72 @@
   /* selector de ubicación del proyecto */
   .ubic-picker{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
   /* --- planta solar vinculada --- */
-  #planta .planta-cab{display:flex;align-items:center;gap:18px;padding:2px 0 20px}
+  /* cabecera tipo hero: degradado suave de la marca */
+  #planta .planta-cab{position:relative;display:flex;align-items:center;gap:20px;padding:22px 24px;margin:-18px -18px 0;
+    border-radius:16px 16px 0 0;overflow:hidden;
+    background:
+      radial-gradient(120% 140% at 0% 0%, rgba(232,163,61,.16) 0%, transparent 55%),
+      radial-gradient(90% 120% at 100% 0%, rgba(47,158,68,.10) 0%, transparent 60%),
+      var(--card2)}
+  #planta .planta-cab::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--line) 20%,var(--line) 80%,transparent)}
   #planta .planta-sol{position:relative;flex:0 0 auto;width:64px;height:64px;display:grid;place-items:center;
-    border-radius:50%;background:radial-gradient(circle,var(--warn-bg) 0%,transparent 70%)}
-  #planta .planta-sol::before{content:"";position:absolute;inset:-8px;border-radius:50%;
-    background:radial-gradient(circle,var(--accent) 0%,transparent 68%);opacity:.22;filter:blur(8px);pointer-events:none}
-  #planta .planta-sol svg{position:relative;filter:drop-shadow(0 0 6px var(--accent))}
+    border-radius:50%;background:radial-gradient(circle,rgba(232,163,61,.22) 0%,transparent 72%)}
+  #planta .planta-sol::before{content:"";position:absolute;inset:-10px;border-radius:50%;
+    background:radial-gradient(circle,var(--accent) 0%,transparent 66%);opacity:.20;filter:blur(10px);pointer-events:none}
+  #planta .planta-sol::after{content:"";position:absolute;inset:0;border-radius:50%;
+    border:1px solid rgba(232,163,61,.28);animation:pl-pulso 3.2s ease-in-out infinite}
+  @keyframes pl-pulso{0%,100%{transform:scale(1);opacity:.55}50%{transform:scale(1.07);opacity:.15}}
+  @media(prefers-reduced-motion:reduce){
+    #planta .planta-sol::after{animation:none}
+  }
+  #planta .planta-sol svg{position:relative;filter:drop-shadow(0 0 7px var(--accent));
+    animation:pl-girar 26s linear infinite;transform-origin:50% 50%}
+  /* rayos del sol con giro lento + pulso del nucleo */
+  @keyframes pl-girar{to{transform:rotate(360deg)}}
+  #planta .planta-sol svg circle{animation:pl-latir 2.8s ease-in-out infinite;transform-origin:32px 32px}
+  @keyframes pl-latir{0%,100%{r:11;opacity:1}50%{r:12.4;opacity:.85}}
+  /* halo de rayos alrededor del sol */
+  #planta .planta-sol .rayos{position:absolute;inset:-6px;border-radius:50%;pointer-events:none;
+    background:conic-gradient(from 0deg,
+      transparent 0deg, rgba(232,163,61,.55) 6deg, transparent 14deg,
+      transparent 45deg, rgba(232,163,61,.42) 51deg, transparent 59deg,
+      transparent 90deg, rgba(232,163,61,.55) 96deg, transparent 104deg,
+      transparent 135deg, rgba(232,163,61,.42) 141deg, transparent 149deg,
+      transparent 180deg, rgba(232,163,61,.55) 186deg, transparent 194deg,
+      transparent 225deg, rgba(232,163,61,.42) 231deg, transparent 239deg,
+      transparent 270deg, rgba(232,163,61,.55) 276deg, transparent 284deg,
+      transparent 315deg, rgba(232,163,61,.42) 321deg, transparent 329deg,
+      transparent 360deg);
+    -webkit-mask:radial-gradient(circle,transparent 52%,#000 58%,#000 84%,transparent 92%);
+    mask:radial-gradient(circle,transparent 52%,#000 58%,#000 84%,transparent 92%);
+    opacity:.55;animation:pl-rayos 22s linear infinite reverse}
+  @keyframes pl-rayos{to{transform:rotate(360deg)}}
+  /* destello de fondo pulsante */
+  #planta .planta-cab .pl-brillo{position:absolute;left:-40px;top:-60px;width:260px;height:260px;
+    border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(232,163,61,.20) 0%,transparent 68%);
+    animation:pl-brillo 7s ease-in-out infinite}
+  @keyframes pl-brillo{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.18);opacity:1}}
+  /* numero que cambia en vivo */
+  #planta .pv{display:inline-block;transition:color .4s ease}
+  #planta .pv.flash{color:var(--accent)}
+  #planta .pk.live .pk-ico{animation:pl-latido 2.4s ease-in-out infinite}
+  @keyframes pl-latido{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--pk) 35%,transparent)}
+    50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--pk) 0%,transparent)}}
+  /* puntos suspensivos del "en vivo" */
+  #planta .pl-live{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;
+    text-transform:uppercase;letter-spacing:.08em;color:var(--ok)}
+  #planta .pl-live .pt{width:5px;height:5px;border-radius:50%;background:var(--ok);
+    animation:pl-pt 1.4s ease-in-out infinite}
+  #planta .pl-live .pt:nth-child(2){animation-delay:.2s}
+  #planta .pl-live .pt:nth-child(3){animation-delay:.4s}
+  @keyframes pl-pt{0%,100%{opacity:.25;transform:scale(.8)}50%{opacity:1;transform:scale(1.15)}}
+  @media(prefers-reduced-motion:reduce){
+    #planta .planta-sol::after,#planta .planta-sol svg,#planta .planta-sol svg circle,
+    #planta .planta-sol .rayos,#planta .planta-cab .pl-brillo,#planta .pk.live .pk-ico,
+    #planta .pl-live .pt{animation:none !important}
+  }
   #planta .planta-tit{flex:1;min-width:0}
   #planta .planta-nombre{margin:0 0 8px;font-size:24px;line-height:1.15;font-weight:700;letter-spacing:-.01em;
     color:var(--txt);text-transform:none;padding:0;border:0;word-break:break-word}
@@ -154,45 +214,33 @@
   #planta .chip.ok{background:var(--ok-bg);color:var(--ok);border-color:transparent}
   #planta .chip.off{background:var(--bad-bg);color:var(--bad);border-color:transparent}
   #planta .chip.clima{background:var(--info-bg);color:var(--info);border-color:transparent}
+  /* KPIs: tarjetas con barra superior de color y fondo tenue */
   #planta .planta-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;
-    padding:20px 0;border-top:1px solid var(--line)}
-  #planta .pk{--pk:var(--accent);position:relative;overflow:hidden;background:var(--card2);
-    border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;
+    padding:22px 0 20px}
+  #planta .pk{--pk:var(--accent);position:relative;overflow:hidden;
+    background:linear-gradient(180deg,color-mix(in srgb,var(--pk) 7%,var(--card2)) 0%,var(--card2) 62%);
+    border:1px solid var(--line);border-radius:14px;padding:15px 16px 16px;display:flex;flex-direction:column;gap:9px;
     transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
-  #planta .pk::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--pk);opacity:.85}
+  #planta .pk::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;
+    background:linear-gradient(90deg,var(--pk),color-mix(in srgb,var(--pk) 35%,transparent))}
   #planta .pk.info{--pk:var(--info)}
-  #planta .pk:hover{transform:translateY(-2px);border-color:var(--pk);box-shadow:0 6px 16px -8px var(--pk)}
+  #planta .pk.bat{--pk:#06B6D4}
+  #planta .pk.gen{--pk:#2F9E44}
+  #planta .pk:hover{transform:translateY(-3px);border-color:var(--pk);
+    box-shadow:0 10px 24px -12px var(--pk)}
   #planta .pk-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
   #planta .pk small{font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-  #planta .pk-ico{flex:0 0 auto;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;
-    font-size:14px;color:var(--pk);background:var(--card);border:1px solid var(--line)}
-  #planta .pk b{font-size:28px;line-height:1;font-weight:700;color:var(--txt);
-    font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  #planta .pk-ico{flex:0 0 auto;display:grid;place-items:center;width:29px;height:29px;border-radius:9px;
+    font-size:15px;color:var(--pk);background:color-mix(in srgb,var(--pk) 12%,transparent);
+    border:1px solid color-mix(in srgb,var(--pk) 22%,transparent)}
+  #planta .pk b{font-size:30px;line-height:1;font-weight:700;color:var(--txt);
+    font-variant-numeric:tabular-nums;letter-spacing:-.02em}
   #planta .pk b i{font-style:normal;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:0}
-  #planta .soc-bar{height:5px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:2px}
+  #planta .soc-bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:1px}
   #planta .soc-bar span{display:block;height:100%;border-radius:inherit;background:var(--pk);
-    transition:width .4s ease}
-  #planta .planta-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;
-    padding-top:20px;border-top:1px solid var(--line)}
-  #planta .planta-col{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:14px 18px 8px}
-  #planta .planta-h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.09em;
-    color:var(--muted);font-weight:700;display:flex;align-items:center;gap:6px}
-  #planta .planta-h4 i{color:var(--accent);font-size:13px}
-  #planta .pl-dl{margin:0}
-  #planta .pl-row{display:flex;justify-content:space-between;align-items:baseline;gap:16px;
-    padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
-  #planta .pl-row:last-child{border-bottom:0}
-  #planta .pl-row dt{color:var(--muted);font-size:12.5px}
-  #planta .pl-row dd{margin:0;text-align:right;font-weight:600;color:var(--txt);
-    font-variant-numeric:tabular-nums;word-break:break-word;min-width:0}
-  #planta .planta-ubic{margin-top:20px}
-  #planta .cl-mapa{height:260px;border-radius:14px;overflow:hidden;border:1px solid var(--line);
-    background:var(--card2);box-shadow:inset 0 0 0 1px rgba(255,255,255,.02)}
-  #planta .cl-mapa.leaflet-container{font:inherit}
-  #planta .planta-coords{margin:10px 0 0;display:flex;gap:10px 12px;flex-wrap:wrap;align-items:center;
-    justify-content:space-between}
-  #planta .planta-coords code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;
-    color:var(--muted);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:3px 8px}
+    transition:width .5s cubic-bezier(.22,1,.36,1)}
+  /* pie de la tarjeta: dato secundario */
+  #planta .pk-foot{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:5px}
   @media(prefers-reduced-motion:reduce){
     #planta .pk,#planta .soc-bar span{transition:none}
     #planta .pk:hover{transform:none}
@@ -202,12 +250,9 @@
   }
   @media(max-width:760px){
     #planta .planta-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-    #planta .planta-grid{grid-template-columns:1fr}
     #planta .planta-cab{gap:14px}
     #planta .planta-nombre{font-size:20px}
     #planta .pk b{font-size:24px}
-    #planta .cl-mapa{height:200px}
-    #planta .planta-coords{justify-content:flex-start}
   }
   .ubic-picker legend{padding:0 8px;font-size:12.5px;font-weight:700;color:var(--accent);
     text-transform:uppercase;letter-spacing:.7px}
@@ -400,7 +445,9 @@
     {% if planta %}
     <div class="cuerpo">
       <div class="planta-cab">
+        <div class="pl-brillo" aria-hidden="true"></div>
         <div class="planta-sol">
+          <span class="rayos" aria-hidden="true"></span>
           <svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
             <g stroke="var(--accent)" stroke-width="3" stroke-linecap="round">
               <path d="M32 4v8M32 52v8M4 32h8M52 32h8M12 12l6 6M46 46l6 6M12 52l6-6M46 18l6-6"/>
@@ -413,7 +460,7 @@
             <span class="chip {{ 'ok' if planta.en_linea else 'off' }}">
               <i class="bi bi-{{ 'wifi' if planta.en_linea else 'wifi-off' }}"></i> {{ 'en línea' if planta.en_linea else 'sin conexión' }}
             </span>
-            {% if planta.equipos and planta.equipos > 1 %}<span class="chip"><i class="bi bi-hdd-stack"></i> {{ planta.equipos }} equipos</span>{% endif %}
+            <span class="chip live-chip" id="plLive"><span class="pl-live"><span class="pt"></span><span class="pt"></span><span class="pt"></span> en vivo</span></span>
             {% if planta.clima %}
             <span class="chip clima"><i class="bi bi-cloud-sun"></i> {{ planta.clima.texto }}{% if planta.clima.temperatura is not none %} · {{ planta.clima.temperatura|round|int }}°C{% endif %}</span>
             {% endif %}
@@ -421,60 +468,29 @@
         </div>
       </div>
 
-      <div class="planta-kpis">
-        <div class="pk">
-          <div class="pk-top"><small>Generando ahora</small><span class="pk-ico"><i class="bi bi-sun"></i></span></div>
-          <b>{{ '%.2f'|format(planta.pv_potencia or 0) }}<i> kW</i></b>
+      <div class="planta-kpis" id="plantaKpis" data-pid="{{ planta.id }}">
+        <div class="pk gen">
+          <div class="pk-top"><small>Generación actual</small><span class="pk-ico"><i class="bi bi-sun"></i></span></div>
+          <b><span class="pv" id="pkPv">{{ '%.2f'|format(planta.pv_potencia or 0) }}</span><i> kW</i></b>
+          <div class="pk-foot"><i class="bi bi-broadcast"></i> <span id="pkPvPct">—</span></div>
         </div>
         <div class="pk info">
           <div class="pk-top"><small>Consumo actual</small><span class="pk-ico"><i class="bi bi-lightning-charge"></i></span></div>
-          <b>{{ '%.2f'|format(planta.carga_potencia or 0) }}<i> kW</i></b>
+          <b><span class="pv" id="pkCarga">{{ '%.2f'|format(planta.carga_potencia or 0) }}</span><i> kW</i></b>
+          <div class="pk-foot"><i class="bi bi-house-door"></i> <span id="pkRed">—</span></div>
         </div>
-        <div class="pk">
-          <div class="pk-top"><small>Batería</small><span class="pk-ico"><i class="bi bi-battery-half"></i></span></div>
-          <b>{% if planta.soc is not none %}{{ planta.soc|round|int }}<i> %</i>{% else %}—{% endif %}</b>
-          {% if planta.soc is not none %}<div class="soc-bar" role="progressbar" aria-label="Carga de la batería" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ planta.soc|round|int }}"><span style="width:{{ [[planta.soc, 0]|max, 100]|min }}%"></span></div>{% endif %}
+        <div class="pk bat">
+          <div class="pk-top"><small>Batería</small><span class="pk-ico"><i class="bi bi-battery-half" id="pkBatIco"></i></span></div>
+          <b><span class="pv" id="pkSoc">{% if planta.soc is not none %}{{ planta.soc|round|int }}{% else %}—{% endif %}</span><i> %</i></b>
+          <div class="soc-bar" role="progressbar" aria-label="Carga de la batería" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ planta.soc|round|int if planta.soc is not none else 0 }}"><span id="pkSocBar" style="width:{{ [[planta.soc or 0, 0]|max, 100]|min }}%"></span></div>
         </div>
-        <div class="pk info">
-          <div class="pk-top"><small>Generado hoy</small><span class="pk-ico"><i class="bi bi-graph-up"></i></span></div>
-          <b>{% if planta.gen_hoy is not none %}{{ '%.1f'|format(planta.gen_hoy) }}<i> kWh</i>{% else %}—{% endif %}</b>
-        </div>
-      </div>
-
-      <div class="planta-grid">
-        <div class="planta-col">
-          <h4 class="planta-h4"><i class="bi bi-cpu"></i> Equipos</h4>
-          <dl class="pl-dl">
-            <div class="pl-row"><dt>Serial</dt><dd>{{ planta.serial or "—" }}</dd></div>
-            <div class="pl-row"><dt>Equipos</dt><dd>{{ planta.equipos or 1 }}</dd></div>
-            <div class="pl-row"><dt>Voltaje batería</dt><dd>{% if planta.voltaje is not none %}{{ '%.1f'|format(planta.voltaje) }} V{% else %}—{% endif %}</dd></div>
-            <div class="pl-row"><dt>Actualizado</dt><dd>{{ planta.actualizado or "—" }}</dd></div>
-          </dl>
-        </div>
-        <div class="planta-col">
-          <h4 class="planta-h4"><i class="bi bi-lightning-charge"></i> Energía</h4>
-          <dl class="pl-dl">
-            <div class="pl-row"><dt>Total generado</dt><dd>{% if planta.gen_total is not none %}{{ '%.0f'|format(planta.gen_total) }} kWh{% else %}—{% endif %}</dd></div>
-            <div class="pl-row"><dt>Potencia de red</dt><dd>{{ '%.2f'|format(planta.red_potencia or 0) }} kW</dd></div>
-            <div class="pl-row"><dt>Potencia de batería</dt><dd>{{ '%.2f'|format(planta.bat_potencia or 0) }} kW</dd></div>
-          </dl>
+        <div class="pk gen">
+          <div class="pk-top"><small>Generado hoy</small><span class="pk-ico"><i class="bi bi-graph-up-arrow"></i></span></div>
+          <b><span class="pv" id="pkHoy">{% if planta.gen_hoy is not none %}{{ '%.1f'|format(planta.gen_hoy) }}{% else %}—{% endif %}</span><i> kWh</i></b>
+          <div class="pk-foot"><i class="bi bi-clock-history"></i> <span id="pkAct">ahora</span></div>
         </div>
       </div>
 
-      {% if planta.latitud is not none and planta.longitud is not none %}
-      <div class="planta-ubic">
-        <h4 class="planta-h4"><i class="bi bi-geo-alt"></i> Ubicación</h4>
-        <div id="clMapa" class="cl-mapa"
-             data-lat="{{ planta.latitud }}" data-lon="{{ planta.longitud }}"
-             aria-label="Ubicación de la planta"></div>
-        <p class="planta-coords">
-          <a class="btn" target="_blank" rel="noopener"
-             href="https://www.google.com/maps?q={{ planta.latitud }},{{ planta.longitud }}">
-             <i class="bi bi-geo-alt-fill"></i> Abrir en Google Maps</a>
-          <code>{{ planta.latitud }}, {{ planta.longitud }}</code>
-        </p>
-      </div>
-      {% endif %}
     </div>
     {% else %}
     <div class="cuerpo">
@@ -778,22 +794,6 @@
     history.replaceState({}, '', location.pathname);
   }
 
-  /* ---------- mapa de la planta vinculada (Leaflet, solo lectura) ---------- */
-  var clMapaEl = document.getElementById('clMapa');
-  if(clMapaEl && typeof L !== 'undefined'){
-    var clLat = Number(clMapaEl.dataset.lat), clLon = Number(clMapaEl.dataset.lon);
-    if(isFinite(clLat) && isFinite(clLon)){
-      var clMap = L.map(clMapaEl, {scrollWheelZoom: false}).setView([clLat, clLon], 16);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        {maxZoom: 19, attribution: '© Esri, Maxar'}).addTo(clMap);
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-        {maxZoom: 19, opacity: .8}).addTo(clMap);
-      L.circleMarker([clLat, clLon], {radius: 9, color: '#fff', weight: 3,
-        fillColor: 'var(--accent)'.replace('var(--accent)', '#2F9E44'), fillOpacity: 1}).addTo(clMap);
-      setTimeout(function(){ clMap.invalidateSize(); }, 150);
-    }
-  }
-
   /* ---------- selector de ubicación del proyecto (Leaflet) ---------- */
   var prMapaEl = document.getElementById('prMapa');
   if(prMapaEl){
@@ -864,5 +864,85 @@
   }
 })();
 </script>
+<script>
+/* ---- KPIs de la planta en tiempo real ---- */
+(function(){
+  var box = document.getElementById('plantaKpis');
+  if (!box) return;
+  var pid = box.getAttribute('data-pid');
+  if (!pid) return;
+  var ultimo = {};
+  var abort = null;
+
+  function poner(id, txt, decimales){
+    var el = document.getElementById(id);
+    if (!el) return;
+    var nuevo = (txt === null || txt === undefined || txt === '' || isNaN(txt))
+      ? '—' : Number(txt).toFixed(decimales);
+    if (el.textContent === nuevo) return;
+    el.textContent = nuevo;
+    // destello cuando el valor cambia
+    el.classList.add('flash');
+    setTimeout(function(){ el.classList.remove('flash'); }, 550);
+  }
+  function ponerTxt(id, txt){
+    var el = document.getElementById(id);
+    if (el && el.textContent !== txt) el.textContent = txt;
+  }
+  function pintarSoc(soc){
+    var bar = document.getElementById('pkSocBar');
+    var ico = document.getElementById('pkBatIco');
+    if (soc === null || soc === undefined || isNaN(soc)) return;
+    soc = Math.max(0, Math.min(100, Number(soc)));
+    if (bar) bar.style.width = soc + '%';
+    if (ico){
+      ico.className = 'bi bi-' + (soc >= 80 ? 'battery-full'
+                       : soc >= 50 ? 'battery-half'
+                       : soc >= 20 ? 'battery-low' : 'battery');
+    }
+    var card = ico && ico.closest('.pk');
+    if (card){
+      card.querySelector('.soc-bar').setAttribute('aria-valuenow', Math.round(soc));
+    }
+  }
+  function refrescar(){
+    if (abort) abort.abort();
+    abort = new AbortController();
+    fetch('/api/monitoreo/planta/' + pid, {cache:'no-store', signal: abort.signal})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (!d || d.error) return;
+        var e = d.energia || {};
+        var h = d.home || {};
+        poner('pkPv', e.pvPower, 2);
+        poner('pkCarga', e.loadPower, 2);
+        poner('pkHoy', e.pvDayEnergy == null ? null : e.pvDayEnergy / 1000, 1);
+        var soc = (h.soc != null) ? h.soc : null;
+        poner('pkSoc', soc, 0);
+        pintarSoc(soc);
+
+        // linea auxiliar: aporte solar sobre el consumo
+        var pv = Number(e.pvPower) || 0, carga = Number(e.loadPower) || 0;
+        var pct = carga > 0 ? Math.min(999, Math.round(pv / carga * 100)) : null;
+        ponerTxt('pkPvPct', pct === null ? 'sin consumo' : (pct + '% del consumo'));
+        // linea auxiliar: red
+        var red = Number(e.gridPower) || 0;
+        ponerTxt('pkRed', red > 0.01 ? ('importa ' + red.toFixed(2) + ' kW de red')
+                 : (red < -0.01 ? ('exporta ' + Math.abs(red).toFixed(2) + ' kW')
+                 : 'sin importación de red'));
+        // hora de actualizacion
+        var ahora = new Date();
+        ponerTxt('pkAct', 'act. ' + ('0'+ahora.getHours()).slice(-2) + ':' + ('0'+ahora.getMinutes()).slice(-2));
+
+        // marcar las tarjetas como vivas
+        Array.prototype.forEach.call(box.querySelectorAll('.pk'), function(c){ c.classList.add('live'); });
+      })
+      .catch(function(){ /* se reintenta en el siguiente ciclo */ });
+  }
+  refrescar();
+  setInterval(refrescar, 15000);   // cada 15 s
+})();
+</script>
+
 
 {% endblock %}
