@@ -70,12 +70,23 @@
   .mn-m > small{display:none;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
   .mn-chev{justify-self:end;color:var(--muted);font-size:14px;line-height:1;transition:transform .12s ease,color .12s ease}
   .mn-card:hover .mn-chev{transform:translateX(3px);color:var(--txt)}
-  .mn-precarga{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);
-    background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:3px 11px}
-  .mn-precarga i{font-size:12px;color:var(--info,#3E7CB1)}
-  .mn-pbar{width:64px;height:4px;border-radius:999px;background:var(--line);overflow:hidden;display:inline-block}
-  .mn-pbar > span{display:block;height:100%;width:0%;background:var(--accent);border-radius:999px;
-    transition:width .3s ease}
+  /* chip de precarga global: barra mientras corre, check al terminar */
+  .mn-pre{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);
+    background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:4px 12px}
+  .mn-pre-ico{font-size:12.5px;color:var(--info,#3E7CB1)}
+  .mn-pre .mn-pbar{width:74px;height:5px;border-radius:999px;background:var(--line);
+    overflow:hidden;display:inline-block}
+  .mn-pre .mn-pbar > span{display:block;height:100%;width:0%;background:var(--accent);
+    border-radius:999px;transition:width .35s ease}
+  .mn-pre-pct{font-size:11px;font-weight:700;color:var(--accent);min-width:30px;text-align:right}
+  /* estado listo: check verde */
+  .mn-pre.listo{border-color:transparent;background:var(--ok-bg);color:var(--ok)}
+  .mn-pre.listo .mn-pre-ico{color:var(--ok);font-size:13px}
+  .mn-pre.listo .mn-pbar > span{display:none}
+  .mn-pre.listo .mn-pbar,.mn-pre.listo .mn-pre-pct{display:none !important}
+  /* fallo */
+  .mn-pre.error{border-color:transparent;background:var(--bad-bg);color:var(--bad)}
+  .mn-pre.error .mn-pre-ico{color:var(--bad)}
   .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
   .mn-badge.ok{background:var(--ok-bg);color:var(--ok)}
   .mn-badge.no{background:var(--warn-bg);color:var(--warn)}
@@ -203,10 +214,11 @@
     <div class="mn-meta">
       <span id="mnEstado" class="mn-dot off"></span>
       <span id="mnInfo">Conectando…</span>
-      <span id="mnPrecarga" class="mn-precarga" hidden>
-        <i class="bi bi-cloud-download"></i>
+      <span id="mnPrecarga" class="mn-pre" hidden>
+        <i class="bi bi-cloud-download mn-pre-ico" id="mnPrecargaIcono"></i>
         <span id="mnPrecargaTxt">Precargando…</span>
         <span class="mn-pbar"><span id="mnPrecargaBar"></span></span>
+        <b id="mnPrecargaPct" class="mn-pre-pct">0%</b>
       </span>
     </div>
   </div>
@@ -257,7 +269,7 @@
 
     <section class="mn-galaxia" id="mnGalaxia">
       <div class="mn-stars" id="mnStars" aria-hidden="true"></div>
-      <h3 class="mn-gtit">Energía · galaxia solar <span id="mnPrecarga" class="mn-precarga"></span></h3>
+      <h3 class="mn-gtit">Energía · galaxia solar <span id="mnPrecargaPlanta" class="mn-precarga"></span></h3>
       <div class="mn-periodos" id="mnPeriodos">
         <button data-p="today" class="activo">Hoy</button>
         <button data-p="week">Semana</button>
@@ -407,7 +419,7 @@
     if (precargaTimer){ clearInterval(precargaTimer); precargaTimer = null; }
   }
   function pintarPrecarga(txt){
-    var el = $('#mnPrecarga');
+    var el = document.getElementById('mnPrecargaPlanta');
     if (el) el.textContent = txt || '';
   }
   function iniciarPrecarga(id){
@@ -1292,29 +1304,58 @@
 
   window.addEventListener('resize', function(){ if (miChart) miChart.resize(); });
 
-  // ---- precarga global: se muestra mientras el servidor llena el caché ----
+  // ---- precarga global: barra mientras corre y check al terminar ----
+  var preListoMostrado = false;
   function seguirPrecarga(){
     var box = document.getElementById('mnPrecarga');
     if (!box) return;
     fetch('/api/monitoreo/precarga-todas', {cache:'no-store'})
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if (!d || d.estado === 'idle'){ box.hidden = true; return; }
-        if (d.estado === 'listo' || d.estado === 'cancelado'){
-          box.hidden = true;
-          if (d.estado === 'listo' && !box.dataset.hecho){
-            box.dataset.hecho = '1';
-            toast('Histórico listo: ' + (d.hechas||0) + ' plantas precargadas');
+        if (!d){ box.hidden = true; return; }
+        var ico = document.getElementById('mnPrecargaIcono');
+        var txt = document.getElementById('mnPrecargaTxt');
+        var bar = document.getElementById('mnPrecargaBar');
+        var pct = document.getElementById('mnPrecargaPct');
+
+        // --- terminada: check verde, se queda unos segundos y desaparece ---
+        if (d.estado === 'listo'){
+          box.className = 'mn-pre listo';
+          box.hidden = false;
+          ico.className = 'bi bi-check-circle-fill mn-pre-ico';
+          txt.textContent = 'Histórico listo';
+          box.title = (d.hechas || 0) + ' plantas precargadas';
+          if (!preListoMostrado){
+            preListoMostrado = true;
+            toast('Histórico listo: ' + (d.hechas || 0) + ' plantas precargadas');
+            setTimeout(function(){
+              var b = document.getElementById('mnPrecarga');
+              if (b) b.hidden = true;
+            }, 12000);
           }
           return;
         }
+        if (d.estado === 'cancelado' || d.estado === 'idle'){
+          box.hidden = true; return;
+        }
+        if (d.estado === 'error'){
+          box.className = 'mn-pre error';
+          box.hidden = false;
+          ico.className = 'bi bi-exclamation-triangle-fill mn-pre-ico';
+          txt.textContent = 'Precarga con errores';
+          return;
+        }
+
+        // --- corriendo: barra + porcentaje ---
         var tot = Number(d.dias) || 0, hechos = Number(d.dias_hechos) || 0;
-        var pct = tot > 0 ? Math.min(100, Math.round(hechos / tot * 100)) : 0;
-        document.getElementById('mnPrecargaTxt').textContent =
-          'Precargando ' + (d.hechas||0) + '/' + (d.plantas||0) + ' · ' + pct + '%';
-        document.getElementById('mnPrecargaBar').style.width = pct + '%';
-        box.title = d.serial ? ('Planta actual: ' + d.serial) : '';
+        var pc = tot > 0 ? Math.min(100, Math.round(hechos / tot * 100)) : 0;
+        box.className = 'mn-pre';
         box.hidden = false;
+        ico.className = 'bi bi-cloud-download mn-pre-ico';
+        txt.textContent = 'Precargando ' + (d.hechas || 0) + '/' + (d.plantas || 0);
+        bar.style.width = pc + '%';
+        pct.textContent = pc + '%';
+        box.title = d.serial ? ('Cargando: ' + d.serial + ' · ' + hechos + '/' + tot + ' días') : '';
       }).catch(function(){});
   }
   seguirPrecarga();

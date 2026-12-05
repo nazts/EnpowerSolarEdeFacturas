@@ -3464,9 +3464,13 @@ def _precargar_todas() -> None:
                 # pausa corta para no saturar la API de Noor
                 time.sleep(0.25)
         except Exception:  # noqa: BLE001 - una planta caída no detiene el resto
-            pass
+            _GLOBAL["errores"] = int(_GLOBAL.get("errores") or 0) + 1
         _GLOBAL["hechas"] += 1
-    _GLOBAL.update({"estado": "listo", "serial": ""})
+    # si fallaron todas, se marca error; si fallaron algunas, queda listo igual
+    if _GLOBAL.get("errores") and _GLOBAL["errores"] >= max(1, _GLOBAL.get("plantas", 0)):
+        _GLOBAL.update({"estado": "error", "serial": ""})
+    else:
+        _GLOBAL.update({"estado": "listo", "serial": ""})
 
 
 @app.post("/api/monitoreo/precarga-todas")
