@@ -811,6 +811,50 @@ def api_mapa() -> JSONResponse:
             if e:
                 c["noor_potencia"] = e.get("pvPower")
                 c["noor_hoy"] = e.get("pvDayEnergy")
+
+            # --- datos para el globo del mapa (hover) ---
+            try:
+                home = _noor_home(int(pid)) or {}
+                vivo = _valores_vivo(home)
+                c["noor_online"] = bool(home.get("online"))
+                c["noor_equipos"] = home.get("equipos") or 1
+                c["noor_modo"] = home.get("workModelStr")
+                c["noor_sistema"] = home.get("systemStateStr")
+                c["noor_actualizado"] = home.get("lastUpdateTime")
+                c["noor_soc"] = (home.get("batSoc") if home.get("batSoc") is not None
+                                 else home.get("soc"))
+                c["noor_pv"] = vivo.get("pvPower")
+                c["noor_carga"] = vivo.get("loadPower")
+                c["noor_red"] = vivo.get("gridPower")
+                c["noor_bat"] = vivo.get("batPower")
+            except Exception:  # noqa: BLE001
+                pass
+
+            # clima del punto (caché 10 min dentro de app.clima)
+            try:
+                from .clima import clima as _cl
+                cl = _cl(c.get("latitud"), c.get("longitud"))
+                if cl:
+                    c["clima"] = cl
+            except Exception:  # noqa: BLE001
+                pass
+
+            # última alerta registrada (campos reales: description/openTime/closeTime/state)
+            try:
+                al = _noor_alarmas(int(pid))
+                if al:
+                    a = al[0]
+                    c["alerta"] = {
+                        "texto": a.get("description") or "Alerta",
+                        "fecha": a.get("openTime"),
+                        "cierre": a.get("closeTime"),
+                        "activa": not a.get("closeTime"),
+                        "tipo": a.get("type"),
+                        "total": len(al),
+                        "activas": sum(1 for x in al if not x.get("closeTime")),
+                    }
+            except Exception:  # noqa: BLE001
+                pass
     except Exception:  # noqa: BLE001 - el monitoreo nunca debe tumbar el mapa
         pass
     return JSONResponse({"clientes": clientes})
@@ -2850,6 +2894,19 @@ CAMPOS_NOOR = [
 # Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
 LIMITE_DIAS_NOOR = 10
 
+# Los mismos campos llegan con NOMBRES DISTINTOS según la familia de equipo.
+# Los inversores WK usan `batSoc`/`batPower`; los medidores WEXTS usan
+# `batterySoc`/`batteryPower`. Si solo se busca el primer nombre, el SOC y toda
+# la batería salen vacíos en el histórico de esas plantas.
+_ALIAS_CAMPO = {
+    "batSoc": "batterySoc",
+    "batPower": "batteryPower",
+    "batVoltage": "batteryVoltage",
+    "batCurrent": "batteryCurrent",
+    "batChargeCurrentLimit": "batteryChargeCurrentLimit",
+    "batDisChargeCurrentLimit": "batteryDisChargeCurrentLimit",
+}
+
 
 def _serial_inversor(plant_id: int) -> str:
     """Serial del INVERSOR (Mgrn) de la planta; medidores/EV no sirven para la curva.
@@ -2929,6 +2986,11 @@ def _normalizar_punto(p: dict) -> dict:
         if clave in agregadas:
             continue          # se calculan agregados más abajo
         v = p.get(campo_noor)
+        if v is None:
+            # Los medidores WEXTS usan otro nombre para lo mismo: `batterySoc`
+            # en vez de `batSoc`, `batteryPower` en vez de `batPower`, etc.
+            # Con un solo nombre el SOC y la batería salían vacíos en el histórico.
+            v = p.get(_ALIAS_CAMPO.get(campo_noor, ""), None)
         try:
             fila[clave] = round(float(v), 3) if v is not None else None
         except (TypeError, ValueError):
