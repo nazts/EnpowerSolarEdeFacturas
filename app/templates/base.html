@@ -100,6 +100,30 @@
     text-align:center;line-height:1}
   #sidebar .usuario i.bi,#sidebar .pie i.bi{font-size:17px}
   #sidebar a.item:hover,#sidebar button.item:hover{background:var(--hover);color:var(--txt)}
+  /* ---------- Submenús colapsables ---------- */
+  #sidebar .submenu-btn{position:relative}
+  #sidebar .submenu-btn .chev{flex:0 0 14px;width:14px;height:14px;margin-left:auto;stroke:currentColor;
+    fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.55;
+    transition:transform .2s ease,opacity .2s ease}
+  #sidebar .submenu-btn[aria-expanded="true"] .chev{transform:rotate(180deg);opacity:.9}
+  #sidebar .submenu-btn.tiene-activo{color:var(--txt);font-weight:600}
+  #sidebar .submenu-btn.tiene-activo i.bi{color:var(--accent)}
+  #sidebar .submenu{display:grid;grid-template-rows:0fr;overflow:hidden;
+    transition:grid-template-rows .22s cubic-bezier(.22,1,.36,1)}
+  #sidebar .submenu.abierto{grid-template-rows:1fr}
+  #sidebar .submenu > *{min-height:0}
+  /* guía vertical que marca la jerarquía */
+  #sidebar .submenu .item.sub{margin-left:14px;padding-left:12px;font-size:13.5px;
+    border-left:2px solid var(--side-line);border-radius:0 10px 10px 0}
+  #sidebar .submenu .item.sub i.bi{font-size:16px;flex-basis:18px;width:18px}
+  #sidebar .submenu .item.sub.activo{border-left-color:var(--accent)}
+  /* en miniatura los submenús se ocultan: no caben */
+  body.side-min #sidebar .submenu{display:none}
+  body.side-min #sidebar .submenu-btn .chev{display:none}
+  @media(prefers-reduced-motion:reduce){
+    #sidebar .submenu{transition:none}
+    #sidebar .submenu-btn .chev{transition:none}
+  }
   body.side-min #sidebar a.item span,body.side-min #sidebar button.item span{display:none}
   #sidebar button.item[aria-busy="true"]{opacity:.6;cursor:progress}
   #sidebar a.item.activo{background:var(--side-hi);color:var(--txt);font-weight:600}
@@ -215,78 +239,103 @@
   </div>
   <nav>
     {% set uu = request.state.usuario if request and request.state else None %}
-    <div class="grupo">General</div>
+    {% set oper = uu and uu.puede_operar %}
+
+    {# ================= OPERACIÓN DIARIA ================= #}
+    <div class="grupo">Operación</div>
     {% if uu and uu.ve('panel') %}
     <a class="item{% if activo == 'panel' %} activo{% endif %}" href="/" title="Panel"{% if activo == 'panel' %} aria-current="page"{% endif %}>
       <i class="bi bi-grid-1x2-fill" aria-hidden="true"></i><span>Panel</span></a>
+    {% endif %}
+    {% if uu and uu.ve('clientes') %}
+    <a class="item{% if activo in ['clientes','cliente_nuevo','cliente_editar'] %} activo{% endif %}" href="/clientes" title="Clientes"{% if activo in ['clientes','cliente_nuevo','cliente_editar'] %} aria-current="page"{% endif %}>
+      <i class="bi bi-people-fill" aria-hidden="true"></i><span>Clientes</span></a>
     {% endif %}
     {% if uu and uu.ve('facturas') %}
     <a class="item" href="/#facturas" title="Facturas">
       <i class="bi bi-receipt" aria-hidden="true"></i><span>Facturas</span></a>
     {% endif %}
-
-    <div class="grupo">Envíos</div>
     {% if uu and uu.ve('reenviar') %}
     <a class="item{% if activo == 'reenviar' %} activo{% endif %}" href="/reenviar" title="Reenviar facturas"{% if activo == 'reenviar' %} aria-current="page"{% endif %}>
       <i class="bi bi-send-check" aria-hidden="true"></i><span>Reenviar facturas</span></a>
     {% endif %}
-    {% if uu and uu.ve('cotizaciones') %}
-    <a class="item{% if activo == 'cotizaciones' %} activo{% endif %}" href="/cotizaciones" title="Cotizaciones"{% if activo == 'cotizaciones' %} aria-current="page"{% endif %}>
-      <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i><span>Cotizaciones</span></a>
-    <a class="item{% if activo == 'firmas' %} activo{% endif %}" href="/firmas" title="Firmas y sellos"{% if activo == 'firmas' %} aria-current="page"{% endif %}>
-      <i class="bi bi-vector-pen" aria-hidden="true"></i><span>Firmas y sellos</span></a>
-    {% endif %}
-    {% if uu and uu.ve('inversiones') %}
-    <a class="item{% if activo == 'inversiones' %} activo{% endif %}" href="/inversiones" title="Inversión y ganancia por cliente"{% if activo == 'inversiones' %} aria-current="page"{% endif %}>
-      <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Inversión y Ganancia</span></a>
-    {% endif %}
 
-    <div class="grupo">Solicitudes</div>
-    {% if uu and uu.ve('solicitudes') %}
-    <a class="item{% if activo == 'solicitudes' %} activo{% endif %}" href="/solicitudes" title="Solicitud de cotización"{% if activo == 'solicitudes' %} aria-current="page"{% endif %}>
-      <i class="bi bi-clipboard-data-fill" aria-hidden="true"></i><span>Solicitud de cotización</span></a>
-    <a class="item{% if activo == 'precios' %} activo{% endif %}" href="/solicitudes/precios" title="Precios"{% if activo == 'precios' %} aria-current="page"{% endif %}>
-      <i class="bi bi-tags-fill" aria-hidden="true"></i><span>Precios</span></a>
-    <a class="item{% if activo == 'suplidores' %} activo{% endif %}" href="/solicitudes/suplidores" title="Suplidores"{% if activo == 'suplidores' %} aria-current="page"{% endif %}>
-      <i class="bi bi-people-fill" aria-hidden="true"></i><span>Suplidores</span></a>
-    <a class="item{% if activo == 'comparar' %} activo{% endif %}" href="/solicitudes/comparar" title="Comparar precios"{% if activo == 'comparar' %} aria-current="page"{% endif %}>
-      <i class="bi bi-bar-chart-fill" aria-hidden="true"></i><span>Comparar precios</span></a>
-    {% endif %}
-
-    <div class="grupo">Módulos</div>
-    {% if uu and uu.ve('clientes') %}
-    <a class="item{% if activo == 'clientes' %} activo{% endif %}" href="/clientes" title="Clientes agregados"{% if activo == 'clientes' %} aria-current="page"{% endif %}>
-      <i class="bi bi-people-fill" aria-hidden="true"></i><span>Clientes agregados</span></a>
-    {% endif %}
-    {% if uu and uu.ve('nuevo_cliente') and uu.puede_operar %}
-    <a class="item{% if activo == 'cliente_nuevo' %} activo{% endif %}" href="/clientes/nuevo" title="Nuevo cliente"{% if activo == 'cliente_nuevo' %} aria-current="page"{% endif %}>
-      <i class="bi bi-person-plus-fill" aria-hidden="true"></i><span>Nuevo cliente</span></a>
-    {% endif %}
-    {% if uu and uu.ve('mapa') %}
-    <a class="item{% if activo == 'mapa' %} activo{% endif %}" href="/mapa" title="Mapa de clientes"{% if activo == 'mapa' %} aria-current="page"{% endif %}>
-      <i class="bi bi-geo-alt-fill" aria-hidden="true"></i><span>Mapa</span></a>
-    {% endif %}
-    {% if uu and uu.ve('monitoreo') %}
+    {# ================= SOLAR ================= #}
+    {% if (uu and (uu.ve('monitoreo') or uu.ve('mapa'))) %}
+    <div class="grupo">Solar</div>
+    {% if uu.ve('monitoreo') %}
     <a class="item{% if activo == 'monitoreo' %} activo{% endif %}" href="/monitoreo" title="Monitoreo solar de las plantas"{% if activo == 'monitoreo' %} aria-current="page"{% endif %}>
       <i class="bi bi-sun-fill" aria-hidden="true"></i><span>Monitoreo</span></a>
     {% endif %}
-
-    <div class="grupo">Configuración</div>
-    {% if uu and uu.ve('telegram') %}
-    <a class="item{% if activo == 'telegram' %} activo{% endif %}" href="/telegram" title="Conexión Telegram"{% if activo == 'telegram' %} aria-current="page"{% endif %}>
-      <i class="bi bi-telegram" aria-hidden="true"></i><span>Conexión Telegram</span></a>
+    {% if uu.ve('mapa') %}
+    <a class="item{% if activo == 'mapa' %} activo{% endif %}" href="/mapa" title="Mapa de clientes"{% if activo == 'mapa' %} aria-current="page"{% endif %}>
+      <i class="bi bi-geo-alt-fill" aria-hidden="true"></i><span>Mapa</span></a>
     {% endif %}
-    {% if uu and uu.es_admin %}
-    <a class="item{% if activo == 'usuarios' %} activo{% endif %}" href="/usuarios" title="Usuarios"{% if activo == 'usuarios' %} aria-current="page"{% endif %}>
-      <i class="bi bi-person-gear" aria-hidden="true"></i><span>Usuarios</span></a>
-    <a class="item{% if activo == 'eventos' %} activo{% endif %}" href="/eventos" title="Actividad de los usuarios"{% if activo == 'eventos' %} aria-current="page"{% endif %}>
-      <i class="bi bi-journal-text" aria-hidden="true"></i><span>Actividad</span></a>
-    <a class="item{% if activo == 'papelera' %} activo{% endif %}" href="/papelera" title="Clientes eliminados (30 días)"{% if activo == 'papelera' %} aria-current="page"{% endif %}>
-      <i class="bi bi-trash3" aria-hidden="true"></i><span>Papelera</span></a>
     {% endif %}
 
-    {% if uu and uu.puede_operar %}
-    <div class="grupo">Acciones</div>
+    {# ================= COMERCIAL: submenú colapsable ================= #}
+    {% if uu and (uu.ve('cotizaciones') or uu.ve('solicitudes') or uu.ve('inversiones')) %}
+    {% set com_activo = activo in ['cotizaciones','firmas','solicitudes','precios','suplidores','comparar','inversiones'] %}
+    <div class="grupo">Comercial</div>
+    <button class="item submenu-btn{% if com_activo %} tiene-activo{% endif %}" type="button"
+            data-sub="comercial" aria-expanded="{{ 'true' if com_activo else 'false' }}"
+            aria-controls="subComercial" title="Comercial">
+      <i class="bi bi-briefcase-fill" aria-hidden="true"></i><span>Comercial</span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="submenu{% if com_activo %} abierto{% endif %}" id="subComercial">
+      {% if uu.ve('cotizaciones') %}
+      <a class="item sub{% if activo == 'cotizaciones' %} activo{% endif %}" href="/cotizaciones" title="Cotizaciones"{% if activo == 'cotizaciones' %} aria-current="page"{% endif %}>
+        <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i><span>Cotizaciones</span></a>
+      <a class="item sub{% if activo == 'firmas' %} activo{% endif %}" href="/firmas" title="Firmas y sellos"{% if activo == 'firmas' %} aria-current="page"{% endif %}>
+        <i class="bi bi-vector-pen" aria-hidden="true"></i><span>Firmas y sellos</span></a>
+      {% endif %}
+      {% if uu.ve('solicitudes') %}
+      <a class="item sub{% if activo == 'solicitudes' %} activo{% endif %}" href="/solicitudes" title="Solicitud de cotización"{% if activo == 'solicitudes' %} aria-current="page"{% endif %}>
+        <i class="bi bi-clipboard-data-fill" aria-hidden="true"></i><span>Solicitud de cotización</span></a>
+      <a class="item sub{% if activo == 'precios' %} activo{% endif %}" href="/solicitudes/precios" title="Precios"{% if activo == 'precios' %} aria-current="page"{% endif %}>
+        <i class="bi bi-tags-fill" aria-hidden="true"></i><span>Precios</span></a>
+      <a class="item sub{% if activo == 'suplidores' %} activo{% endif %}" href="/solicitudes/suplidores" title="Suplidores"{% if activo == 'suplidores' %} aria-current="page"{% endif %}>
+        <i class="bi bi-truck" aria-hidden="true"></i><span>Suplidores</span></a>
+      <a class="item sub{% if activo == 'comparar' %} activo{% endif %}" href="/solicitudes/comparar" title="Comparar precios"{% if activo == 'comparar' %} aria-current="page"{% endif %}>
+        <i class="bi bi-bar-chart-fill" aria-hidden="true"></i><span>Comparar precios</span></a>
+      {% endif %}
+      {% if uu.ve('inversiones') %}
+      <a class="item sub{% if activo == 'inversiones' %} activo{% endif %}" href="/inversiones" title="Inversión y ganancia por cliente"{% if activo == 'inversiones' %} aria-current="page"{% endif %}>
+        <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Inversión y ganancia</span></a>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {# ================= ADMINISTRACIÓN: submenú colapsable ================= #}
+    {% if uu and (uu.ve('telegram') or uu.es_admin) %}
+    {% set adm_activo = activo in ['telegram','usuarios','eventos','papelera'] %}
+    <div class="grupo">Administración</div>
+    <button class="item submenu-btn{% if adm_activo %} tiene-activo{% endif %}" type="button"
+            data-sub="admin" aria-expanded="{{ 'true' if adm_activo else 'false' }}"
+            aria-controls="subAdmin" title="Administración">
+      <i class="bi bi-sliders2" aria-hidden="true"></i><span>Administración</span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    </button>
+    <div class="submenu{% if adm_activo %} abierto{% endif %}" id="subAdmin">
+      {% if uu.ve('telegram') %}
+      <a class="item sub{% if activo == 'telegram' %} activo{% endif %}" href="/telegram" title="Conexión Telegram"{% if activo == 'telegram' %} aria-current="page"{% endif %}>
+        <i class="bi bi-telegram" aria-hidden="true"></i><span>Conexión Telegram</span></a>
+      {% endif %}
+      {% if uu.es_admin %}
+      <a class="item sub{% if activo == 'usuarios' %} activo{% endif %}" href="/usuarios" title="Usuarios"{% if activo == 'usuarios' %} aria-current="page"{% endif %}>
+        <i class="bi bi-person-gear" aria-hidden="true"></i><span>Usuarios</span></a>
+      <a class="item sub{% if activo == 'eventos' %} activo{% endif %}" href="/eventos" title="Actividad de los usuarios"{% if activo == 'eventos' %} aria-current="page"{% endif %}>
+        <i class="bi bi-journal-text" aria-hidden="true"></i><span>Actividad</span></a>
+      <a class="item sub{% if activo == 'papelera' %} activo{% endif %}" href="/papelera" title="Clientes eliminados (30 días)"{% if activo == 'papelera' %} aria-current="page"{% endif %}>
+        <i class="bi bi-trash3" aria-hidden="true"></i><span>Papelera</span></a>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {# ================= ACCIONES RÁPIDAS ================= #}
+    {% if oper %}
+    <div class="grupo">Acciones rápidas</div>
     <a class="item" href="/export/excel" title="Descargar Excel">
       <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span>Descargar Excel</span></a>
     <button class="item" type="button" id="accTelegram" title="Probar Telegram">
@@ -449,6 +498,39 @@ async function accionCorrer(btn){
   document.querySelectorAll('#sidebar a.item').forEach(function(a){
     a.addEventListener('click', function(){ if (movil()) abrir(false); });
   });
+
+  /* ---- submenús colapsables: recuerdan su estado ---- */
+  (function(){
+    var SUBKEY = 'menu-subs';
+    var guardado = {};
+    try { guardado = JSON.parse(localStorage.getItem(SUBKEY) || '{}') || {}; } catch(e){ guardado = {}; }
+    document.querySelectorAll('#sidebar .submenu-btn').forEach(function(btn){
+      var id = btn.getAttribute('data-sub');
+      var panel = document.getElementById('sub' + id.charAt(0).toUpperCase() + id.slice(1));
+      if (!panel) return;
+      // El módulo ACTIVO manda: si el usuario está dentro de una página del
+      // submenú, se abre siempre (un estado guardado de "cerrado" dejaría la
+      // página actual escondida). Fuera de él, se respeta lo que guardó.
+      var forzarAbierto = btn.classList.contains('tiene-activo');
+      if (forzarAbierto){
+        panel.classList.add('abierto');
+        btn.setAttribute('aria-expanded', 'true');
+        guardado[id] = true;
+        try { localStorage.setItem(SUBKEY, JSON.stringify(guardado)); } catch(e){}
+      } else if (Object.prototype.hasOwnProperty.call(guardado, id)){
+        var abrirSub = !!guardado[id];
+        panel.classList.toggle('abierto', abrirSub);
+        btn.setAttribute('aria-expanded', abrirSub ? 'true' : 'false');
+      }
+      btn.addEventListener('click', function(){
+        var abierto = panel.classList.toggle('abierto');
+        btn.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+        guardado[id] = abierto;
+        try { localStorage.setItem(SUBKEY, JSON.stringify(guardado)); } catch(e){}
+      });
+    });
+  })();
+
   document.addEventListener('keydown', function(e){ if (e.key === 'Escape') abrir(false); });
   var reducido = window.matchMedia('(prefers-reduced-motion:reduce)');
   var pr = document.getElementById('principal');
