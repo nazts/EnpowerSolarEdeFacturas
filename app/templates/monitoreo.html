@@ -792,6 +792,7 @@
     }
     var ocultos = (curvaDatos && curvaDatos.ocultos) || {};
     // ---- un eje Y por unidad visible: así cada parámetro tiene su propia escala ----
+    // `ocultos` está indexado por la CLAVE del campo ('soc'), no por el nombre.
     var visibles = CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).filter(function(c){ return !ocultos[c]; });
     var unidades = [];
     visibles.forEach(function(c){
@@ -804,18 +805,20 @@
       var i = unidades.indexOf(u);
       return i < 0 ? 0 : i;
     }
+    // la leyenda es HTML propia, no la de ECharts: una serie oculta simplemente
+    // NO se crea, así desaparece la línea y su eje Y se recalcula solo
     CAMPOS_POTENCIA.forEach(function(c){
+      if (ocultos[c]) return;
       var meta = metaDe(c);
       var col = meta.color;
       var data = datos.map(function(d){ return d.valores[c]; });
       var s = {
         name: meta.nombre, type: 'line', data: data, smooth: false,
-        symbol: 'circle', showSymbol: true,
-        symbolSize: (p === 'today') ? 4 : 7,
+        symbol: 'none', showSymbol: false,
         lineStyle: { width: (c === 'pvPower') ? 2.5 : 1.6, color: col },
         itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
         emphasis: { focus: 'series' },
-        connectNulls: false,
+        connectNulls: true,
         yAxisIndex: ejeDe(c)
       };
       if (c === 'pvPower'){
@@ -825,24 +828,19 @@
       series.push(s);
     });
     CAMPOS_SECUNDARIOS.forEach(function(c){
+      if (ocultos[c]) return;
       var meta = metaDe(c);
       var col = meta.color;
       var data = datos.map(function(d){ return d.valores[c]; });
       series.push({
         name: meta.nombre, type: 'line', data: data, smooth: false,
-        symbol: 'circle', showSymbol: true, symbolSize: (p === 'today') ? 3 : 5,
-        lineStyle: { width: (c === 'batteryVoltage') ? 2 : 1.2, color: col, type: 'dashed' },
+        symbol: 'none', showSymbol: false,
+        lineStyle: { width: (c === 'batteryVoltage') ? 2 : 1.2, color: col },
         itemStyle: { color: col, borderColor: TEMA.card, borderWidth: 1 },
         emphasis: { focus: 'series' },
-        connectNulls: false,
+        connectNulls: true,
         yAxisIndex: ejeDe(c)
       });
-    });
-    // respetar lo que el usuario haya apagado en la leyenda
-    series.forEach(function(s){
-      var meta = null;
-      (campos || []).forEach(function(x){ if (x.nombre === s.name) meta = x; });
-      if (meta && ocultos[meta.campo]) s.data = s.data.map(function(){ return null; });
     });
     var opcion = {
       animationDuration: 400,
