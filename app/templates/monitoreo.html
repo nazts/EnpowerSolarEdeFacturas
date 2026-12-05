@@ -168,6 +168,23 @@
   .mn-est.activa{background:var(--bad-bg);color:var(--bad)}
   .mn-est.recuperada{background:var(--ok-bg);color:var(--ok)}
   .mn-vacio{color:var(--muted);font-size:13px;padding:8px 2px}
+  /* Equipo y firmware: por inversor, INSTALADO (lo que tiene puesto) vs PENDIENTE */
+  .mn-eq{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+  .mn-eq + .mn-eq{margin-top:10px}
+  .mn-eq-cab{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .mn-eq-cab b{font-size:14px;color:var(--txt)}
+  .mn-eq-cab code{font-family:monospace;font-size:11px;color:var(--muted)}
+  .mn-fw{display:flex;flex-direction:column;gap:5px}
+  .mn-fw-t{display:flex;align-items:center;gap:6px;font-size:11px;text-transform:uppercase;letter-spacing:.7px;font-weight:600;color:var(--muted)}
+  .mn-fw.ins .mn-fw-t{color:var(--ok)}
+  .mn-fw.pen .mn-fw-t{color:var(--muted)}
+  .mn-fw.pen.alerta .mn-fw-t{color:var(--warn)}
+  .mn-fw-l{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--txt)}
+  .mn-fw-l span:first-child{color:var(--muted)}
+  .mn-fw-l b{font-family:monospace;font-weight:600;font-size:12px}
+  .mn-fw-l small{color:var(--muted);font-size:11px;margin-left:6px;font-weight:400}
+  .mn-fw-n{font-size:12.5px;color:var(--muted)}
+  .mn-fw.pen.alerta .mn-fw-l b{color:var(--warn)}
   .mn-select{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--input-bd);background:var(--input-bg);color:var(--txt);font:inherit;min-height:40px}
   .mn-vinc{margin-top:12px;padding:12px 16px;background:var(--warn-bg);border-radius:12px;display:grid;gap:10px}
   .mn-vinc p{margin:0;font-size:12.5px;color:var(--warn);font-weight:600}
@@ -661,8 +678,8 @@
     pintarFlujo(d.flujo, d.energia, h);
     // alarmas
     pintarAlarmas(d.alarmas);
-    // equipo + firmware
-    pintarEquipo(d.dispositivos, d.firmware);
+    // equipo + firmware (instalado vs pendiente, por inversor)
+    pintarEquipo(d.dispositivos);
   }
 
   // suavizado de números en vivo (lerp hacia el objetivo en ~1s)
@@ -1357,21 +1374,53 @@
       }).join('') + '</tbody></table></div>';
   }
 
-  function pintarEquipo(dis, fw){
+  // Equipo y firmware. Por cada inversor dos bloques separados:
+  //  · INSTALADO: versión que tiene puesta (último log con éxito por módulo).
+  //  · PENDIENTE: SOLO lo que Noor deja saber, un intento de actualización que
+  //    falló y no se repitió con éxito. Noor NO expone versiones disponibles
+  //    para instalar, así que «no hay fallos» ≠ «está al día»: no se afirma
+  //    lo segundo.
+  var FW_NOMBRE = {DataLogger:'Datalogger', DSP:'DSP', ARM:'ARM', CSB:'CSB', SDSP:'SDSP', MDSP:'MDSP', BMS:'BMS'};
+  function pintarEquipo(dis){
     var el = $('#mnEquipo');
-    var html = '';
-    (dis || []).forEach(function(d){
-      html += '<div class="mn-fila"><span>'+esc(d.alias || 'Equipo')+'</span><span style="font-family:monospace;font-size:11px">'+esc(d.deviceSn || d.dataLoggerSn || '—')+'</span></div>';
-    });
-    if (fw && fw.length){
-      html += '<div style="margin-top:10px;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px">Firmware reciente</div>';
-      fw.slice(0,5).forEach(function(f){
-        html += '<div class="mn-fila"><span>'+esc(f.version || '—')+'</span><span>'+(f.resultado==='Succeeded'?'✔':'✖')+' '+esc(f.fecha || '')+'</span></div>';
-      });
-    } else {
-      html += '<div class="mn-vacio">Sin registros de firmware.</div>';
-    }
-    el.innerHTML = html;
+    if (!dis || !dis.length){ el.innerHTML = '<div class="mn-vacio">Sin equipos en esta planta.</div>'; return; }
+    var NO_EXPONE = 'Noor no expone las versiones disponibles para instalar; solo se conocen los intentos de actualización fallidos.';
+    el.innerHTML = dis.map(function(d){
+      var fw = d.firmware || {};
+      var ins = fw.instaladas || [], fal = fw.fallidas || [];
+      var sn = d.deviceSn || d.dataLoggerSn || '—';
+
+      var bIns;
+      if (fw.disponible === false){
+        bIns = '<div class="mn-fw-n" title="No se pudo consultar el historial de firmware a Noor">No disponible</div>';
+      } else if (!ins.length){
+        bIns = '<div class="mn-fw-n" title="Noor no devolvió ninguna actualización registrada para este equipo">Sin dato de versión</div>';
+      } else {
+        bIns = ins.map(function(m){
+          return '<div class="mn-fw-l"><span>'+esc(FW_NOMBRE[m.modulo] || m.modulo)+'</span>' +
+                 '<span><b>'+esc(m.version || '—')+'</b><small>'+esc((m.fecha || '').slice(0,10))+'</small></span></div>';
+        }).join('');
+      }
+
+      var bPen, penClase = '';
+      if (fw.disponible === false){
+        bPen = '<div class="mn-fw-n" title="'+esc(NO_EXPONE)+'">No disponible</div>';
+      } else if (fal.length){
+        penClase = ' alerta';
+        bPen = fal.map(function(m){
+          return '<div class="mn-fw-l"><span>'+esc(FW_NOMBRE[m.modulo] || m.modulo)+' · falló</span>' +
+                 '<span><b>'+esc(m.version || '—')+'</b><small>'+esc((m.fecha || '').slice(0,10))+'</small></span></div>';
+        }).join('');
+      } else {
+        bPen = '<div class="mn-fw-n" title="'+esc(NO_EXPONE)+'">Sin intentos fallidos. Versiones nuevas: no disponible</div>';
+      }
+
+      return '<div class="mn-eq">' +
+        '<div class="mn-eq-cab"><b>'+esc(d.alias || 'Equipo')+'</b><code>'+esc(sn)+'</code></div>' +
+        '<div class="mn-fw ins"><div class="mn-fw-t"><i class="bi bi-check-circle"></i> Instalado</div>'+bIns+'</div>' +
+        '<div class="mn-fw pen'+penClase+'"><div class="mn-fw-t"><i class="bi '+(fal.length ? 'bi-exclamation-triangle' : 'bi-hourglass-split')+'"></i> Pendiente</div>'+bPen+'</div>' +
+        '</div>';
+    }).join('');
   }
 
   // ---- vinculación ----

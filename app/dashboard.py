@@ -2613,6 +2613,53 @@ def _noor_firmware(plant_id: int, sn: str) -> list[dict]:
     return val
 
 
+def _noor_firmware_completo(plant_id: int, sn: str) -> list[dict]:
+    """Historial completo de firmware de un serial (caché 5 min).
+
+    Cada registro de Noor es {serialNumber, module, version, status, time}:
+    `status` 1 = actualización completada, 0 = fallida. Se consulta por el
+    serial del inversor (módulos DSP/ARM/CSB/SDSP/MDSP/BMS) y por el del
+    datalogger (módulo DataLogger): son registros distintos.
+    """
+    from . import cache_noor, noor
+    clave = f"firmware_full_{plant_id}_{sn}"
+    val = cache_noor.get(clave, 300)
+    if val is not None:
+        return val
+    val = noor.logs_firmware(plant_id, sn)
+    cache_noor.set(clave, val)
+    return val
+
+
+def _resumen_firmware(logs: list[dict]) -> dict:
+    """Separa lo INSTALADO de lo que quedó SIN COMPLETAR, a partir de los logs.
+
+    - instaladas: por módulo, la versión del último log con status 1.
+    - fallidas: por módulo, un intento con status 0 POSTERIOR al último éxito
+      (o sin ningún éxito) de ese módulo. Es el único «pendiente» que Noor
+      permite saber: la API no expone versiones disponibles para instalar.
+    """
+    por_modulo: dict[str, list[dict]] = {}
+    for r in logs or []:
+        por_modulo.setdefault(str(r.get("module") or "—"), []).append(r)
+    instaladas, fallidas = [], []
+    for modulo, regs in por_modulo.items():
+        regs = sorted(regs, key=lambda r: str(r.get("time") or ""), reverse=True)
+        ok = next((r for r in regs if r.get("status") == 1), None)
+        if ok:
+            instaladas.append({"modulo": modulo, "version": ok.get("version"),
+                               "fecha": ok.get("time")})
+        corte = ok.get("time") if ok else ""
+        for r in regs:
+            if r.get("status") == 0 and str(r.get("time") or "") > str(corte or ""):
+                fallidas.append({"modulo": modulo, "version": r.get("version"),
+                                 "fecha": r.get("time")})
+                break
+    orden = {"DataLogger": 9}
+    instaladas.sort(key=lambda m: (orden.get(m["modulo"], 0), m["modulo"]))
+    return {"instaladas": instaladas, "fallidas": fallidas}
+
+
 def _historial_planta(serial: str, inicio: str, fin: str):
     """Historial de potencia: SQLite local (rápido, la captura lo guarda SIEMPRE)
     con fallback a Postgres (espejo compartido)."""
@@ -2782,15 +2829,27 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "abierta": a.get("openTime"),
             "cerrada": a.get("closeTime"),
         } for a in _noor_alarmas(plant_id)]
-        firmware = []
-        for d in disp[:4]:
-            sn = d.get("deviceSn") or d.get("dataLoggerSn")
-            if not sn:
+        # Firmware por equipo: instalado (último log OK por módulo) vs intentos
+        # fallidos posteriores. Se consulta por deviceSn (módulos del inversor)
+        # y por dataLoggerSn (módulo DataLogger). Si Noor falla para un equipo,
+        # ese equipo queda con "disponible": False — no se inventa nada.
+        fw_por_equipo: dict[str, dict] = {}
+        for d in disp[:6]:
+            clave_eq = d.get("deviceSn") or d.get("dataLoggerSn")
+            if not clave_eq:
                 continue
-            try:
-                firmware += _noor_firmware(plant_id, sn)
-            except Exception:  # noqa: BLE001
-                pass
+            logs: list[dict] = []
+            ok_consulta = True
+            for sn in dict.fromkeys([d.get("deviceSn"), d.get("dataLoggerSn")]):
+                if not sn:
+                    continue
+                try:
+                    logs += _noor_firmware_completo(plant_id, sn)
+                except Exception:  # noqa: BLE001
+                    ok_consulta = False
+            resumen = _resumen_firmware(logs)
+            resumen["disponible"] = ok_consulta
+            fw_por_equipo[clave_eq] = resumen
         return JSONResponse({
             "planta": {"id": plant_id, "nombre": nombre,
                        "direccion": direccion or pinfo.get("address") or "",
@@ -2831,9 +2890,11 @@ def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
             "flujo": diario.get("sankey"),
             "dispositivos": [{"alias": d.get("alias"), "deviceSn": d.get("deviceSn"),
                               "dataLoggerSn": d.get("dataLoggerSn"),
-                              "dtc": d.get("dtc")} for d in disp],
+                              "dtc": d.get("dtc"),
+                              "firmware": fw_por_equipo.get(
+                                  d.get("deviceSn") or d.get("dataLoggerSn") or "")}
+                             for d in disp],
             "alarmas": alarmas,
-            "firmware": firmware,
         }, headers={"Cache-Control": "no-store, must-revalidate"})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
         return JSONResponse({"error": str(exc)}, status_code=502)
