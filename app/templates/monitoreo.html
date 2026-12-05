@@ -155,7 +155,22 @@
   .cv-leg .cv-item{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:var(--card2);color:var(--txt);cursor:pointer;font:inherit;font-size:11px;transition:opacity .15s,border-color .15s}
   .cv-leg .cv-item:hover{border-color:var(--focus)}
   .cv-leg .cv-item.off{opacity:.38;text-decoration:line-through}
+  /* la X dentro del chip: indica que al pulsar sale del listado */
+  .cv-leg .cv-item .cv-x{font-size:14px;line-height:1;margin-left:3px;opacity:.45;font-weight:600}
+  .cv-leg .cv-item:hover .cv-x{opacity:1;color:var(--bad,#c0392b)}
+  /* fila de parametros quitados, para volver a mostrarlos */
+  .cv-add{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 4px 2px}
+  .cv-add .cv-add-lbl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;
+    color:var(--muted);font-weight:700;margin-right:2px}
+  .cv-add .cv-add{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+    border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer;
+    font:inherit;font-size:11px;opacity:.8}
+  .cv-add .cv-add:hover{opacity:1;border-color:var(--focus);color:var(--txt)}
+  .cv-add .cv-add i{display:inline-block;width:14px;height:0;border-top:2px solid;flex:0 0 auto}
   .cv-leg .cv-item i{display:inline-block;width:16px;height:0;border-top:2.5px solid;flex:0 0 auto}
+  .cv-leg{max-height:96px;overflow-y:auto;padding-right:4px}
+  .cv-leg::-webkit-scrollbar{width:6px}
+  .cv-leg::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
   .cv-acc{margin:-8px 0 12px 2px}
   .cv-acc .cv-item{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer;font:inherit;font-size:11px}
   .cv-acc .cv-item:hover{border-color:var(--focus);color:var(--txt)}
@@ -252,6 +267,7 @@
       <div class="mn-anios" id="mnAnios" hidden></div>
       <div class="mn-curva" id="mnCurva"><div class="vacio">Cargando curva de luz…</div></div>
       <div class="cv-leg" id="mnLeg"></div>
+      <div class="cv-add" id="mnLegAdd" hidden></div>
       <div class="cv-acc"><button type="button" id="mnLegTodos" class="cv-item">Mostrar todos</button></div>
       <div class="mn-g6" id="mnG6"></div>
       <div class="mn-g3">
@@ -645,11 +661,28 @@
     var el = $('#mnLeg'); if (!el) return;
     var ocultos = {};
     if (curvaDatos && curvaDatos.ocultos) ocultos = curvaDatos.ocultos;
-    el.innerHTML = (campos || []).map(function(c){
-      var off = ocultos[c.campo] ? ' off' : '';
-      return '<button type="button" class="cv-item'+off+'" data-campo="'+esc(c.campo)+'" title="Mostrar u ocultar">' +
-             '<i style="border-top-color:'+esc(c.color)+'"></i>'+esc(c.nombre)+'</button>';
+    // los parámetros desmarcados SALEN del listado: con 18 campos la leyenda
+    // era tan alta que tapaba el eje de horas de la gráfica.
+    var visibles = (campos || []).filter(function(c){ return !ocultos[c.campo]; });
+    var apagados = (campos || []).filter(function(c){ return ocultos[c.campo]; });
+    el.innerHTML = visibles.map(function(c){
+      return '<button type="button" class="cv-item" data-campo="'+esc(c.campo)+'" title="Quitar de la gráfica">' +
+             '<i style="border-top-color:'+esc(c.color)+'"></i>'+esc(c.nombre)+
+             '<span class="cv-x" aria-hidden="true">×</span></button>';
     }).join('');
+    // selector para volver a mostrar los que se quitaron
+    var extra = $('#mnLegAdd');
+    if (extra){
+      if (apagados.length){
+        extra.hidden = false;
+        extra.innerHTML = '<span class="cv-add-lbl">Añadir:</span>' + apagados.map(function(c){
+          return '<button type="button" class="cv-add" data-campo="'+esc(c.campo)+'" title="Mostrar de nuevo">' +
+                 '<i style="border-top-color:'+esc(c.color)+'"></i>'+esc(c.nombre)+'</button>';
+        }).join('');
+      } else {
+        extra.hidden = true; extra.innerHTML = '';
+      }
+    }
     // un solo listener delegado (la leyenda se repinta en cada carga)
     if (!el.dataset.wired){
       el.dataset.wired = '1';
@@ -658,8 +691,18 @@
         var campo = b.getAttribute('data-campo');
         if (!curvaDatos) return;
         curvaDatos.ocultos = curvaDatos.ocultos || {};
-        curvaDatos.ocultos[campo] = !curvaDatos.ocultos[campo];
-        b.classList.toggle('off', !!curvaDatos.ocultos[campo]);
+        curvaDatos.ocultos[campo] = true;      // se desmarca: sale del listado
+        pintarCurva(curvaDatos.serie, curvaDatos.campos, curvaDatos.p);
+      });
+    }
+    if (extra && !extra.dataset.wired){
+      extra.dataset.wired = '1';
+      extra.addEventListener('click', function(ev){
+        var b = ev.target.closest('.cv-add'); if (!b) return;
+        var campo = b.getAttribute('data-campo');
+        if (!curvaDatos) return;
+        curvaDatos.ocultos = curvaDatos.ocultos || {};
+        delete curvaDatos.ocultos[campo];      // vuelve al listado
         pintarCurva(curvaDatos.serie, curvaDatos.campos, curvaDatos.p);
       });
     }
@@ -857,12 +900,19 @@
       animationDuration: 400,
       tooltip: {
         trigger: 'axis',
+        // `confine:false` + `appendToBody` permiten que la ventana flotante se
+        // salga del recuadro de la gráfica; si no, en pantallas con poco ancho
+        // (o cerca de los bordes) se recortaba y no se veía la información.
+        confine: false,
+        appendToBody: true,
         backgroundColor: TEMA.card,
         borderColor: TEMA.linea,
         borderWidth: 1,
         padding: 10,
         textStyle: { color: TEMA.texto, fontSize: 11 },
-        extraCssText: 'border-radius:10px;box-shadow:0 8px 22px -10px rgba(0,0,0,.35);',
+        transitionDuration: 0,
+        extraCssText: 'border-radius:10px;box-shadow:0 8px 22px -10px rgba(0,0,0,.35);'
+                    + 'max-width:320px;max-height:70vh;overflow-y:auto;z-index:9999;white-space:normal;',
         formatter: function(params){
           if (!params || !params.length) return '';
           var i = params[0].dataIndex;
