@@ -1335,17 +1335,48 @@ def historico_facturas(conn: sqlite3.Connection, nic: str) -> list[sqlite3.Row]:
 
 
 def clientes_mapa(conn: sqlite3.Connection) -> list[dict]:
-    """Clientes con ubicacion y equipo instalado, para el modulo de mapa."""
-    filas = conn.execute(
-        """SELECT c.*,
-                  (SELECT COUNT(*) FROM facturas f WHERE f.nic = c.nic AND f.estado='descargada') AS total_facturas,
-                  (SELECT f.facturado FROM facturas f WHERE f.nic = c.nic AND f.estado='descargada'
-                    ORDER BY f.corte DESC LIMIT 1) AS ultimo_monto,
-                  (SELECT f.kwh FROM facturas f WHERE f.nic = c.nic AND f.estado='descargada'
-                    ORDER BY f.corte DESC LIMIT 1) AS ultimo_kwh,
-                  (SELECT MAX(f.corte) FROM facturas f WHERE f.nic = c.nic AND f.estado='descargada') AS ultimo_corte
-           FROM contratos c ORDER BY c.nic"""
-    ).fetchall()
+    """Clientes con ubicacion y equipo instalado, para el modulo de mapa.
+
+    Las 4 subconsultas correlacionadas por cliente (31 × 4 = 124 escaneos de
+    `facturas`) tardaban ~18 s en Postgres sin indice compuesto. Se resuelve
+    con un solo agregado agrupado por NIC: una pasada sobre la tabla.
+    """
+    postgres = getattr(conn, "driver", "sqlite") == "postgres"
+    cond = "estado = 'descargada'"
+    if postgres:
+        # DISTINCT ON es la via rapida en Postgres para "ultima factura por NIC"
+        filas = conn.execute(
+            f"""SELECT c.*,
+                       COALESCE(a.total_facturas, 0) AS total_facturas,
+                       u.facturado AS ultimo_monto,
+                       u.kwh AS ultimo_kwh,
+                       u.corte AS ultimo_corte
+                FROM contratos c
+                LEFT JOIN (SELECT nic, COUNT(*) AS total_facturas
+                           FROM facturas WHERE {cond} GROUP BY nic) a ON a.nic = c.nic
+                LEFT JOIN (SELECT DISTINCT ON (nic) nic, facturado, kwh, corte
+                           FROM facturas WHERE {cond}
+                           ORDER BY nic, corte DESC) u ON u.nic = c.nic
+                ORDER BY c.nic"""
+        ).fetchall()
+    else:
+        filas = conn.execute(
+            f"""SELECT c.*,
+                       COALESCE(a.total_facturas, 0) AS total_facturas,
+                       u.facturado AS ultimo_monto,
+                       u.kwh AS ultimo_kwh,
+                       u.corte AS ultimo_corte
+                FROM contratos c
+                LEFT JOIN (SELECT nic, COUNT(*) AS total_facturas
+                           FROM facturas WHERE {cond} GROUP BY nic) a ON a.nic = c.nic
+                LEFT JOIN (SELECT f.nic, f.facturado, f.kwh, f.corte
+                           FROM facturas f
+                           JOIN (SELECT nic, MAX(corte) AS corte
+                                 FROM facturas WHERE {cond} GROUP BY nic) m
+                             ON m.nic = f.nic AND m.corte = f.corte
+                           WHERE f.estado = 'descargada') u ON u.nic = c.nic
+                ORDER BY c.nic"""
+        ).fetchall()
     return [dict(f) for f in filas]
 
 

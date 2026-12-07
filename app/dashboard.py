@@ -777,8 +777,11 @@ def mapa_page(request: Request):
     })
 
 
+_LIBRES_FIRMA = None
+
+
 @app.get("/api/mapa")
-def api_mapa() -> JSONResponse:
+def api_mapa(request: Request) -> JSONResponse:
     with db.sesion() as conn:
         clientes = db.clientes_mapa(conn)
         # coordenadas propias del último proyecto de cada cliente, para poder
@@ -892,10 +895,13 @@ def api_mapa() -> JSONResponse:
     plantas_libres: list[dict] = []
     try:
         from . import cache_noor, noor
-        lista = cache_noor.get("plantas", 300)
+        lista = cache_noor.get("plantas", 1800)
         if lista is None:
             lista = noor.lista_plantas()
             cache_noor.set("plantas", lista)
+        # Una planta vinculada NUNCA sale como libre. El set sale de `clientes`
+        # (que ya trae todos los contratos activos), sin consultas extra: la
+        # version anterior abria otra conexion y el endpoint tardaba ~23 s.
         vinculadas = {c.get("noor_plant_id") for c in clientes if c.get("noor_plant_id")}
         for p in (lista or []):
             pid = p.get("id")
@@ -929,6 +935,7 @@ def api_mapa() -> JSONResponse:
                               direccion
                        FROM plantas_noor
                        WHERE vinculado = 0
+                         AND nic IS NULL
                          AND latitud IS NOT NULL AND longitud IS NOT NULL""").fetchall()
             plantas_libres = [{"id": f["id"], "nombre": f["nombre"] or f"Planta {f['id']}",
                                "latitud": f["latitud"], "longitud": f["longitud"],
@@ -939,12 +946,24 @@ def api_mapa() -> JSONResponse:
     # Guardar las libres en la base para tener su ubicacion aunque Noor no
     # responda. Se hace en segundo plano (best-effort): si falla, el mapa
     # sigue mostrando lo que trajo la API.
-    if plantas_libres:
+    # Guardado perezoso: solo si la lista cambio respecto a la ultima pasada.
+    # Antes se hacia en CADA carga y era otro punto que encarecia el endpoint.
+    global _LIBRES_FIRMA
+    firma = hash(tuple(sorted((p.get("id"), round(p.get("latitud"), 5),
+                               round(p.get("longitud"), 5)) for p in plantas_libres)))
+    if plantas_libres and firma != _LIBRES_FIRMA:
         try:
             with db.sesion() as cx:
                 db.guardar_plantas_libres(cx, plantas_libres)
+            _LIBRES_FIRMA = firma
         except Exception:  # noqa: BLE001
             pass
+
+    # `solo=clientes` devuelve unicamente los contratos: el mapa pinta los pines
+    # de cliente al instante y pide las plantas de Noor en una segunda llamada,
+    # que es la que tarda (lista remota de Noor).
+    if request.query_params.get("solo") == "clientes":
+        return JSONResponse({"clientes": clientes, "plantas_libres": []})
 
     return JSONResponse({"clientes": clientes, "plantas_libres": plantas_libres})
 
@@ -3935,6 +3954,16 @@ async def api_monitoreo_vincular(request: Request) -> JSONResponse:
                          (coord[0], coord[1], contrato_nic))
             db.log_evento(conn, "info",
                           f"Coordenadas del proyecto aplicadas al contrato {contrato_nic}")
+
+        # marcar la planta como vinculada en `plantas_noor`: si no, sigue
+        # apareciendo en el mapa con el pin de "sin vincular" y en la próxima
+        # carga se guarda otra vez como libre, duplicando el marcador.
+        try:
+            conn.execute(
+                "UPDATE plantas_noor SET vinculado = 1, nic = ? WHERE plant_id = ?",
+                (contrato_nic, plant_id))
+        except Exception:  # noqa: BLE001 - la tabla puede no tener la fila
+            pass
 
         db.log_evento(conn, "info", f"Planta Noor {plant_id} vinculada al contrato {contrato_nic}")
         conn.commit()
