@@ -53,6 +53,20 @@
   .mk:hover{z-index:6}
   .mk .halo{position:absolute;left:-60px;top:-82px;width:120px;height:120px;pointer-events:none;display:none}
   .mk.sel .halo{display:block}
+  /* ---- marcador de planta SIN vincular: apagado y sin pulso ---- */
+  .mk-libre{z-index:1}
+  .mk-libre button{opacity:.72;transition:opacity .15s,transform .15s}
+  .mk-libre button:hover,.mk-libre button:focus-visible{opacity:1;transform:scale(1.18) translateY(-2px)}
+  .mk-libre .tip{border-style:dashed;border-color:var(--line)}
+  .mk-libre .tip small{display:block;font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px}
+  /* ficha de la planta libre */
+  #ficha .fh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+  #ficha .fh b{font-size:15px;color:var(--txt)}
+  #ficha .fmuted{margin:0 0 12px;font-size:12.5px;color:var(--muted);line-height:1.45}
+  #ficha .fdl{margin:0 0 14px;display:grid;gap:7px}
+  #ficha .fdl > div{display:flex;justify-content:space-between;gap:14px;font-size:12.5px}
+  #ficha .fdl dt{color:var(--muted);flex:0 0 auto}
+  #ficha .fdl dd{margin:0;color:var(--txt);text-align:right;word-break:break-word}
   .mk .halo svg{width:100%;height:100%;overflow:visible}
   .mk .halo .giro{transform-origin:60px 60px;animation:mp-giro 14s linear infinite}
   .mk .halo .giro2{transform-origin:60px 60px;animation:mp-giro 22s linear infinite reverse}
@@ -201,8 +215,17 @@
 <script>
 (function(){
   'use strict';
-  var TS = 256, MAXZ = 19, MINZ = 3;
+  /* MAXZ 18, no 19: las teselas de ArcGIS (Street/Imagery/Topo) llegan hasta
+     z18. Al pedir z19 el servidor responde con el cartel «Map data not yet
+     available». Con 18 el zoom máximo siempre muestra imagen real. */
+  /* Zoom visual hasta 20, pero los tiles se piden como maximo a 18 y por
+     encima se ESCALAN. Antes el mapa dejaba acercarse a 19 y Esri respondia
+     con su tesela "Map data not yet available": el aviso salia al hacer zoom
+     porque se pedian tiles que ese servicio no tiene. */
+  var TS = 256, MAXZ = 20, TILE_MAXZ = 18, MINZ = 3;
+  function zTile(z){ return Math.min(z, TILE_MAXZ); }
   var clientes = [];
+  var plantasLibres = [];   // plantas de Noor aún sin contrato vinculado
   try{ clientes = JSON.parse(document.getElementById('datos-mapa').textContent) || []; }catch(e){}
   var el = document.getElementById('mapa'), capa = document.createElement('div');
   capa.id = 'capaMarcas'; el.appendChild(capa);
@@ -266,23 +289,28 @@
 
   /* ---------- tiles ---------- */
   function dibujaTiles(){
-    var s = size(), n = Math.pow(2, st.z);
-    var x0 = Math.floor((st.cx - s.w / 2) / TS), x1 = Math.floor((st.cx + s.w / 2) / TS);
-    var y0 = Math.floor((st.cy - s.h / 2) / TS), y1 = Math.floor((st.cy + s.h / 2) / TS);
+    var s = size();
+    var zt = zTile(st.z);                      // nivel real de los tiles
+    var escala = Math.pow(2, st.z - zt);       // cuanto ampliar la imagen
+    var t = TS * escala;                       // tamano en pantalla
+    var n = Math.pow(2, zt);
+    var x0 = Math.floor((st.cx - s.w / 2) / t), x1 = Math.floor((st.cx + s.w / 2) / t);
+    var y0 = Math.floor((st.cy - s.h / 2) / t), y1 = Math.floor((st.cy + s.h / 2) / t);
     var vivos = {};
     for(var ty = y0; ty <= y1; ty++){
       if(ty < 0 || ty >= n) continue;
       for(var tx = x0; tx <= x1; tx++){
-        var wx = ((tx % n) + n) % n, key = st.z + '/' + tx + '/' + ty;
+        var wx = ((tx % n) + n) % n, key = zt + '/' + tx + '/' + ty;
         vivos[key] = 1;
         var im = tiles[key];
         if(!im){
           im = new Image(); im.className = 'tile'; im.alt = ''; im.draggable = false;
           im.style.filter = (ESTILOS[estiloActual] || ESTILOS.osm).filtro || 'none';
-          im.src = urlTile(st.z, wx, ty);
+          im.src = urlTile(zt, wx, ty);
           el.insertBefore(im, capa); tiles[key] = im;
         }
-        im.style.transform = 'translate(' + Math.round(tx * TS - st.cx + s.w / 2) + 'px,' + Math.round(ty * TS - st.cy + s.h / 2) + 'px)';
+        im.style.width = t + 'px'; im.style.height = t + 'px';
+        im.style.transform = 'translate(' + Math.round(tx * t - st.cx + s.w / 2) + 'px,' + Math.round(ty * t - st.cy + s.h / 2) + 'px)';
         im.style.left = '0'; im.style.top = '0';
       }
     }
@@ -365,6 +393,14 @@
     '<g transform="translate(12 10) skewX(-8)"><rect x="0" y="3" width="20" height="13" rx="1.5" fill="var(--brand)" stroke="var(--cream)" stroke-width="1.4"/>' +
     '<path d="M6.7 3v13M13.3 3v13M0 7.3h20M0 11.6h20" stroke="var(--sun)" stroke-width=".8"/></g>' +
     '<circle cx="31" cy="9" r="4" fill="var(--sun)" stroke="#fff" stroke-width="1"/></svg>';
+  /* Pin de las plantas que reportan a Noor pero AÚN no tienen contrato.
+     Se dibuja apagado, con borde discontinuo y un signo +, para que se
+     distinga de un vistazo de los clientes ya vinculados. */
+  var PIN_LIBRE = '<svg viewBox="0 0 44 48" aria-hidden="true">' +
+    '<path d="M22 46S5 31 5 18a17 17 0 0 1 34 0c0 13-17 28-17 28z" fill="var(--card2)" stroke="var(--muted)" stroke-width="2.2" stroke-dasharray="4 3"/>' +
+    '<circle cx="22" cy="18" r="7.5" fill="none" stroke="var(--muted)" stroke-width="2"/>' +
+    '<path d="M18.5 18h7M22 14.5v7" stroke="var(--muted)" stroke-width="2" stroke-linecap="round"/></svg>';
+
   var HALO = '<svg viewBox="0 0 120 120" aria-hidden="true">' +
     '<g class="giro" stroke="var(--sun)" stroke-width="3" stroke-linecap="round">' +
     '<path d="M60 4v14M60 102v14M4 60h14M102 60h14M20 20l10 10M90 90l10 10M20 100l10-10M90 30l10-10"/></g>' +
@@ -380,6 +416,47 @@
       capa.appendChild(d);
       marks[String(c.nic)] = {el: d, lat: num(c.latitud), lon: num(c.longitud)};
     });
+  }
+
+  /* ---------- marcadores de plantas sin vincular ---------- */
+  function creaMarcasLibres(){
+    (plantasLibres || []).forEach(function(p){
+      if (num(p.latitud) == null || num(p.longitud) == null) return;
+      var llave = 'planta-' + p.id;
+      if (marks[llave]) return;             // ya dibujada
+      var d = document.createElement('div');
+      d.className = 'mk mk-libre';
+      var etiqueta = esc(p.nombre) + ', sin vincular';
+      d.innerHTML = '<span class="tip">' + esc(p.nombre) +
+        '<small>Sin vincular · planta Noor</small></span>' +
+        '<button type="button" aria-label="' + etiqueta + '" data-libre="' + esc(p.id) + '">' + PIN_LIBRE + '</button>';
+      var btn = d.querySelector('button');
+      btn.addEventListener('click', function(ev){
+        ev.stopPropagation();
+        seleccionarLibre(p);
+      });
+      capa.appendChild(d);
+      marks[llave] = {el: d, lat: num(p.latitud), lon: num(p.longitud)};
+    });
+  }
+
+  /* al pulsar una planta libre se muestra una ficha con sus datos y un atajo
+     para ir a Monitoreo y vincularla */
+  function seleccionarLibre(p){
+    var panel = document.getElementById('ficha');
+    if (!panel) return;
+    panel.innerHTML =
+      '<div class="fh"><b>' + esc(p.nombre) + '</b>' +
+      '<span class="pill warn">Sin vincular</span></div>' +
+      '<p class="fmuted">Esta planta reporta a Noor pero todavía no está ' +
+      'vinculada a un contrato de cliente.</p>' +
+      '<dl class="fdl">' +
+      (p.instalacion ? '<div><dt>Instalada</dt><dd>' + esc(p.instalacion) + '</dd></div>' : '') +
+      (p.direccion ? '<div><dt>Dirección</dt><dd>' + esc(p.direccion) + '</dd></div>' : '') +
+      '<div><dt>Coordenadas</dt><dd>' + esc(num(p.latitud).toFixed(5)) + ', ' + esc(num(p.longitud).toFixed(5)) + '</dd></div>' +
+      '</dl>' +
+      '<a class="btn primario" href="/monitoreo">Ir a Monitoreo para vincular</a>';
+    panel.hidden = false;
   }
 
   /* ---------- lista + ficha ---------- */
@@ -495,28 +572,42 @@
     var con = clientes.filter(tieneUbic), kw = 0;
     clientes.forEach(function(c){ var n = num(c.potencia_paneles); if(n) kw += n; });
     document.getElementById('chipUbic').textContent = con.length + ' ubicados';
-    document.getElementById('chipTotal').textContent = clientes.length + ' clientes';
+    var libresN = (plantasLibres || []).length;
+    document.getElementById('chipTotal').textContent = clientes.length + ' clientes' +
+      (libresN ? ' · ' + libresN + ' sin vincular' : '');
     document.getElementById('chipKw').textContent = kw ? (Math.round(kw * 10) / 10) + ' kW instalados' : '';
     document.getElementById('chipKw').style.display = kw ? '' : 'none';
     document.getElementById('vacio').classList.toggle('on', con.length === 0);
   }
   function limpiaMarcas(){ for(var k in marks){ capa.removeChild(marks[k].el); delete marks[k]; } }
   function iniciar(){
-    resumen(); creaMarcas(); lista(); fichaVacia();
+    resumen(); creaMarcas(); creaMarcasLibres(); lista(); fichaVacia();
     var nic = new URLSearchParams(location.search).get('nic');
     var c = nic && clientes.filter(function(x){ return String(x.nic) === nic; })[0];
     if(c && tieneUbic(c)){ centrar(num(c.latitud), num(c.longitud), 16); abrir(nic, false); }
     else { ajustar(); if(c) abrir(nic, false); }
   }
-  // refresco de datos desde la API (mantiene la selección)
+  // primera carga desde la API: hasta que llegan los datos no hay nada que
+  // pintar, así que el arranque va DENTRO del .then (antes se llamaba a
+  // iniciar() con las listas vacías y el mapa quedaba sin marcadores).
+  var yaIniciado = false;
+  function datosListos(){
+    if(yaIniciado){ return; }
+    yaIniciado = true;
+    iniciar();
+  }
   fetch('/api/mapa', {cache: 'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-    if(!d || !Array.isArray(d.clientes)) return;
-    if(JSON.stringify(d.clientes) === JSON.stringify(clientes)) return;
-    clientes = d.clientes; limpiaMarcas(); creaMarcas(); resumen(); lista();
+    if(!d || !Array.isArray(d.clientes)){ datosListos(); return; }
+    var libres = Array.isArray(d.plantas_libres) ? d.plantas_libres : [];
+    var iguales = yaIniciado &&
+      JSON.stringify(d.clientes) === JSON.stringify(clientes) &&
+      JSON.stringify(libres) === JSON.stringify(plantasLibres);
+    if(iguales) return;
+    clientes = d.clientes; plantasLibres = libres;
+    if(!yaIniciado){ datosListos(); return; }
+    limpiaMarcas(); creaMarcas(); creaMarcasLibres(); resumen(); lista();
     if(sel) abrir(sel, false); render();
-  }).catch(function(){});
-
-  iniciar();
+  }).catch(function(){ datosListos(); });
   botonesEstilo = Array.prototype.slice.call(document.querySelectorAll('.mp-vistas button'));
   botonesEstilo.forEach(function(b){
     b.addEventListener('click', function(){

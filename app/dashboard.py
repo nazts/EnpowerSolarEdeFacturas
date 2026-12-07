@@ -883,7 +883,70 @@ def api_mapa() -> JSONResponse:
                 pass
     except Exception:  # noqa: BLE001 - el monitoreo nunca debe tumbar el mapa
         pass
-    return JSONResponse({"clientes": clientes})
+
+    # --- Plantas de Noor que AÚN NO están vinculadas a un contrato ---
+    # El mapa solo mostraba clientes ya vinculados. Las instalaciones que
+    # reportan a Noor pero no tienen contrato en la base quedaban invisibles.
+    # Se devuelven aparte (`plantas_libres`) para pintarlas con otro icono y
+    # que al vincularlas pasen al icono normal.
+    plantas_libres: list[dict] = []
+    try:
+        from . import cache_noor, noor
+        lista = cache_noor.get("plantas", 300)
+        if lista is None:
+            lista = noor.lista_plantas()
+            cache_noor.set("plantas", lista)
+        vinculadas = {c.get("noor_plant_id") for c in clientes if c.get("noor_plant_id")}
+        for p in (lista or []):
+            pid = p.get("id")
+            if not pid or pid in vinculadas:
+                continue
+            lat, lon = _num(p.get("latitude")), _num(p.get("longitude"))
+            if lat is None or lon is None:
+                continue          # sin coordenadas no se puede ubicar
+            plantas_libres.append({
+                "id": pid,
+                "serial": p.get("serialNumber") or p.get("deviceSn") or "",
+                "nombre": p.get("plantName") or f"Planta {pid}",
+                "latitud": lat,
+                "longitud": lon,
+                "direccion": p.get("address") or "",
+                "instalacion": p.get("installationData") or "",
+                "capacidad": _num(p.get("capacity") or p.get("installedCapacity")
+                                  or p.get("systemCapacity")),
+            })
+    except Exception:  # noqa: BLE001
+        plantas_libres = []
+
+    # Respaldo: si Noor no respondio, se usan las ubicaciones ya guardadas en
+    # la base (importadas en una pasada anterior). Asi el mapa no se queda
+    # vacio cuando la API de Noor falla.
+    if not plantas_libres:
+        try:
+            with db.sesion() as cx:
+                filas = cx.execute(
+                    """SELECT plant_id AS id, alias AS nombre, latitud, longitud,
+                              direccion
+                       FROM plantas_noor
+                       WHERE vinculado = 0
+                         AND latitud IS NOT NULL AND longitud IS NOT NULL""").fetchall()
+            plantas_libres = [{"id": f["id"], "nombre": f["nombre"] or f"Planta {f['id']}",
+                               "latitud": f["latitud"], "longitud": f["longitud"],
+                               "direccion": f["direccion"] or ""} for f in filas]
+        except Exception:  # noqa: BLE001
+            pass
+
+    # Guardar las libres en la base para tener su ubicacion aunque Noor no
+    # responda. Se hace en segundo plano (best-effort): si falla, el mapa
+    # sigue mostrando lo que trajo la API.
+    if plantas_libres:
+        try:
+            with db.sesion() as cx:
+                db.guardar_plantas_libres(cx, plantas_libres)
+        except Exception:  # noqa: BLE001
+            pass
+
+    return JSONResponse({"clientes": clientes, "plantas_libres": plantas_libres})
 
 
 @app.post("/api/geocodificar")

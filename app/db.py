@@ -169,11 +169,20 @@ CREATE TABLE IF NOT EXISTS plantas_noor (
     dtc           INTEGER,
     alias         TEXT NOT NULL DEFAULT '',
     activo        INTEGER NOT NULL DEFAULT 1,
+    -- ubicación que reporta Noor al instalar el equipo. Se guarda aunque la
+    -- planta todavía no tenga contrato: `vinculado` dice si ya se asoció a un
+    -- cliente (0 = aparece en el mapa con el pin apagado).
+    plant_id      INTEGER,
+    latitud       REAL,
+    longitud      REAL,
+    direccion     TEXT NOT NULL DEFAULT '',
+    vinculado     INTEGER NOT NULL DEFAULT 0,
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_plantas_noor_nic ON plantas_noor(nic);
+CREATE INDEX IF NOT EXISTS idx_plantas_noor_plant ON plantas_noor(plant_id);
 
 CREATE TABLE IF NOT EXISTS historial_potencia (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -366,6 +375,33 @@ def migrar(conn: sqlite3.Connection) -> None:
         _asegurar_columnas(conn, "proyectos", {"tipo": "TEXT NOT NULL DEFAULT ''",
                                                "latitud": "DOUBLE PRECISION",
                                                "longitud": "DOUBLE PRECISION"})
+        # plantas de Noor con su ubicacion: la tabla solo existia en SQLite
+        try:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS plantas_noor (
+                       serial_number TEXT PRIMARY KEY,
+                       nic           TEXT,
+                       dtc           INTEGER,
+                       alias         TEXT NOT NULL DEFAULT '',
+                       activo        INTEGER NOT NULL DEFAULT 1,
+                       plant_id      INTEGER,
+                       latitud       DOUBLE PRECISION,
+                       longitud      DOUBLE PRECISION,
+                       direccion     TEXT NOT NULL DEFAULT '',
+                       vinculado     INTEGER NOT NULL DEFAULT 0,
+                       created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                   )""")
+        except Exception:  # noqa: BLE001
+            pass
+        # la tabla pudo crearse antes sin estas columnas: se agregan si faltan
+        _asegurar_columnas(conn, "plantas_noor", {
+            "plant_id": "INTEGER", "latitud": "DOUBLE PRECISION",
+            "longitud": "DOUBLE PRECISION",
+            "direccion": "TEXT NOT NULL DEFAULT ''",
+            "vinculado": "INTEGER NOT NULL DEFAULT 0",
+            "alias": "TEXT NOT NULL DEFAULT ''",
+            "activo": "INTEGER NOT NULL DEFAULT 1",
+        })
         _asegurar_columnas(conn, "cotizaciones",
                            {"firma": "TEXT NOT NULL DEFAULT ''", "token": "TEXT",
                             "cliente_doc_tipo": "TEXT NOT NULL DEFAULT 'RNC'",
@@ -421,6 +457,14 @@ def migrar(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE proyectos ADD COLUMN latitud REAL")
     if "longitud" not in columnas_proy:
         conn.execute("ALTER TABLE proyectos ADD COLUMN longitud REAL")
+    # ubicación y estado de vínculo de las plantas de Noor
+    columnas_pl = {r[1] for r in conn.execute("PRAGMA table_info(plantas_noor)")}
+    for nombre, tipo in (("plant_id", "INTEGER"), ("latitud", "REAL"),
+                         ("longitud", "REAL"),
+                         ("direccion", "TEXT NOT NULL DEFAULT ''"),
+                         ("vinculado", "INTEGER NOT NULL DEFAULT 0")):
+        if nombre not in columnas_pl:
+            conn.execute(f"ALTER TABLE plantas_noor ADD COLUMN {nombre} {tipo}")
     columnas_precios = {r[1] for r in conn.execute("PRAGMA table_info(material_precios)")}
     if "suplidor_id" not in columnas_precios:
         conn.execute("ALTER TABLE material_precios ADD COLUMN suplidor_id INTEGER")
@@ -607,6 +651,49 @@ CAMPOS_EDITABLES = ("razon_social", "alias", "asesor", "dia_corte", "activo", "n
                     "proveedor", "direccion", "telefono", "latitud", "longitud",
                     "paneles", "potencia_paneles", "inversores", "bateria",
                     "capacidad_bateria", "fecha_instalacion")
+
+
+def guardar_plantas_libres(conn, plantas: list[dict]) -> int:
+    """Guarda en `plantas_noor` las plantas que aun no tienen contrato.
+
+    La tabla `plantas_noor` ya existia con `latitud`, `longitud` y `vinculado`;
+    se reaprovecha en vez de crear contratos fantasma. `vinculado=0` marca las
+    que el mapa pinta con el pin apagado; al asociarlas a un cliente pasa a 1.
+
+    Devuelve cuantas se guardaron o actualizaron.
+    """
+    if not plantas:
+        return 0
+    n = 0
+    for p in plantas:
+        pid = p.get("id")
+        lat, lon = p.get("latitud"), p.get("longitud")
+        if not pid or lat is None or lon is None:
+            continue
+        serial = p.get("serial") or f"plant-{pid}"
+        fila = conn.execute("SELECT serial_number, vinculado FROM plantas_noor"
+                            " WHERE serial_number = ? OR plant_id = ?",
+                            (serial, pid)).fetchone()
+        if fila:
+            if fila["vinculado"]:      # ya vinculada de verdad: no se pisa
+                continue
+            conn.execute(
+                """UPDATE plantas_noor SET alias = ?, plant_id = ?, latitud = ?,
+                       longitud = ?, direccion = ?
+                   WHERE serial_number = ?""",
+                (p.get("nombre") or "", pid, lat, lon,
+                 p.get("direccion") or "", fila["serial_number"]))
+        else:
+            conn.execute(
+                """INSERT INTO plantas_noor
+                   (serial_number, alias, plant_id, latitud, longitud, direccion,
+                    vinculado, activo)
+                   VALUES (?, ?, ?, ?, ?, ?, 0, 1)""",
+                (serial, p.get("nombre") or "", pid, lat, lon,
+                 p.get("direccion") or ""))
+        n += 1
+    conn.commit()
+    return n
 
 
 def actualizar_contrato(conn: sqlite3.Connection, nic: str, datos: dict) -> bool:
