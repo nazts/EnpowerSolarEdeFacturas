@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -61,11 +62,28 @@ def _fmt_dinero(valor, moneda="DOP") -> str:
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.auto_reload = True  # recarga plantillas sin reiniciar el servidor
 
+def _calentar_conexion() -> None:
+    """Abre una conexion al arrancar para que el mapa no pague la espera.
+
+    El pooler de Supabase tarda ~7-10 s en la PRIMERA conexion de cada proceso
+    y ~0.2 s despues. Hacerla aqui (en segundo plano) deja el pool caliente
+    antes de que entre el primer usuario.
+    """
+    def _ping() -> None:
+        try:
+            with db.sesion() as conn:
+                conn.execute("SELECT 1").fetchone()
+        except Exception:  # noqa: BLE001 - el arranque no debe fallar por esto
+            pass
+    threading.Thread(target=_ping, daemon=True).start()
+
+
 @asynccontextmanager
 async def _ciclo(_app):
     """Al arrancar el panel enciende el reloj interno de la corrida diaria."""
     from . import agenda
     agenda.arrancar()
+    _calentar_conexion()
     _arrancar_precarga_inicial()
     yield
 
@@ -780,9 +798,52 @@ def mapa_page(request: Request):
 _LIBRES_FIRMA = None
 
 
+_MAPA_EN_CURSO = 0          # peticiones de mapa activas
+_MAPA_LOCK = threading.Lock()
+_PRECARGA_PAUSA = threading.Event()   # puesto = la precarga cede el paso
+
+
+def _entrar_mapa() -> None:
+    global _MAPA_EN_CURSO
+    with _MAPA_LOCK:
+        _MAPA_EN_CURSO += 1
+        _PRECARGA_PAUSA.set()
+
+
+def _salir_mapa() -> None:
+    global _MAPA_EN_CURSO
+    with _MAPA_LOCK:
+        _MAPA_EN_CURSO = max(0, _MAPA_EN_CURSO - 1)
+        if _MAPA_EN_CURSO == 0:
+            _PRECARGA_PAUSA.clear()     # vuelve la precarga
+
+
 @app.get("/api/mapa")
 def api_mapa(request: Request) -> JSONResponse:
-    with db.sesion() as conn:
+    _entrar_mapa()
+    try:
+        return _mapa_cuerpo(request)
+    finally:
+        _salir_mapa()
+
+
+_MAPA_CACHE: dict = {"t": 0.0, "datos": None}
+_MAPA_CACHE_SEG = 45          # los contratos cambian poco: 45 s es de sobra
+
+
+def _mapa_cuerpo(request: Request) -> JSONResponse:
+    # Cache en memoria de los CONTRATOS: es lo que el mapa necesita al abrir y
+    # consultarlo cada vez costaba 5-25 s con la precarga de Noor corriendo.
+    ahora_ts = time.time()
+    cacheado = _MAPA_CACHE["datos"]
+    if (cacheado is not None
+            and ahora_ts - _MAPA_CACHE["t"] < _MAPA_CACHE_SEG
+            and request.query_params.get("solo") == "clientes"):
+        return JSONResponse({**cacheado, "plantas_libres": []})
+
+    # Via rapida: `sesion()` llama a init_db (DDL) y compite con la precarga de
+    # Noor por las conexiones del pool. Para el mapa basta conectar y leer.
+    with db.conectar() as conn:
         clientes = db.clientes_mapa(conn)
         # coordenadas propias del último proyecto de cada cliente, para poder
         # distinguirlas de las que reporta el equipo en Noor
@@ -929,7 +990,7 @@ def api_mapa(request: Request) -> JSONResponse:
     # vacio cuando la API de Noor falla.
     if not plantas_libres:
         try:
-            with db.sesion() as cx:
+            with db.conectar() as cx:
                 filas = cx.execute(
                     """SELECT plant_id AS id, alias AS nombre, latitud, longitud,
                               direccion
@@ -953,7 +1014,7 @@ def api_mapa(request: Request) -> JSONResponse:
                                round(p.get("longitud"), 5)) for p in plantas_libres)))
     if plantas_libres and firma != _LIBRES_FIRMA:
         try:
-            with db.sesion() as cx:
+            with db.conectar() as cx:
                 db.guardar_plantas_libres(cx, plantas_libres)
             _LIBRES_FIRMA = firma
         except Exception:  # noqa: BLE001
@@ -963,8 +1024,10 @@ def api_mapa(request: Request) -> JSONResponse:
     # de cliente al instante y pide las plantas de Noor en una segunda llamada,
     # que es la que tarda (lista remota de Noor).
     if request.query_params.get("solo") == "clientes":
+        _MAPA_CACHE.update({"t": ahora_ts, "datos": {"clientes": clientes}})
         return JSONResponse({"clientes": clientes, "plantas_libres": []})
 
+    _MAPA_CACHE.update({"t": time.time(), "datos": {"clientes": clientes}})
     return JSONResponse({"clientes": clientes, "plantas_libres": plantas_libres})
 
 
@@ -3798,6 +3861,10 @@ def _precargar_todas() -> None:
     for serial, nombre in seriales:
         if _GLOBAL.get("estado") == "cancelado":
             return
+        # Si el usuario está abriendo el mapa, la precarga cede el paso: sus
+        # llamadas a Noor ocupan conexiones y el mapa tardaba 10-25 s.
+        while _PRECARGA_PAUSA.is_set() and _GLOBAL.get("estado") != "cancelado":
+            time.sleep(0.3)
         _GLOBAL["serial"] = nombre
         try:
             # primero el día de hoy y la semana: es lo que se mira al entrar.

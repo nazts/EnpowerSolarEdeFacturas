@@ -54,6 +54,22 @@
   .mk .halo{position:absolute;left:-60px;top:-82px;width:120px;height:120px;pointer-events:none;display:none}
   .mk.sel .halo{display:block}
   /* ---- marcador de planta SIN vincular: apagado y sin pulso ---- */
+  /* barra de progreso de la carga del mapa */
+  .mapa-carga{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:20;
+    display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;
+    background:var(--card);border:1px solid var(--line);box-shadow:0 6px 22px rgba(0,0,0,.16);
+    font-size:12.5px;color:var(--txt);max-width:min(440px,92vw);white-space:nowrap}
+  .mapa-carga .girando{animation:mc-giro 1s linear infinite;color:var(--muted)}
+  .mapa-carga .barra{display:block;width:120px;height:5px;border-radius:99px;
+    background:var(--card2);overflow:hidden;flex:0 0 auto}
+  .mapa-carga .barra > span{display:block;height:100%;width:8%;border-radius:99px;
+    background:var(--accent);transition:width .35s ease}
+  .mapa-carga.ok{border-color:var(--ok);color:var(--ok)}
+  .mapa-carga.ok .girando{animation:none}
+  .mapa-carga.ok .barra > span{background:var(--ok)}
+  @keyframes mc-giro{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){ .mapa-carga .girando{animation:none} }
+
   /* botón-filtro de plantas sin vincular */
   .mp-chip.filtro{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--muted);
     display:inline-flex;align-items:center;gap:6px;font:inherit;padding:5px 10px;border-radius:999px;
@@ -199,7 +215,12 @@
     </aside>
 
     <div class="mp-mapa-box">
-      <div id="mapa" tabindex="0" role="application" aria-label="Mapa interactivo. Arrastra para mover, usa + y − para acercar."></div>
+      <div id="mapa" tabindex="0" role="application" aria-label="Mapa interactivo. Arrastra para mover, usa + y − para acercar.">
+    <div class="mapa-carga" id="mapaCarga" role="status" aria-live="polite">
+      <i class="bi bi-arrow-repeat girando" aria-hidden="true"></i>
+      <span id="mapaCargaTxt">Cargando mapa…</span>
+      <span class="barra"><span id="mapaCargaBar"></span></span>
+    </div></div>
       <div class="mp-ctl">
         <button type="button" id="zin" aria-label="Acercar" title="Acercar"><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
         <button type="button" id="zout" aria-label="Alejar" title="Alejar"><i class="bi bi-dash-lg" aria-hidden="true"></i></button>
@@ -637,21 +658,50 @@
     });
   }
 
-  /* Carga en DOS pasos:
-     1) `/api/mapa?solo=clientes` responde rapido -> se pintan los contratos.
-     2) `/api/mapa` completo trae las plantas de Noor -> se añaden sus pines.
-     Antes era una sola llamada que tardaba ~20 s y el mapa se quedaba vacío. */
+  /* ---- barra de progreso de la carga ---- */
+  var cargaUI = (function(){
+    var box = document.getElementById('mapaCarga');
+    var bar = document.getElementById('mapaCargaBar');
+    var txt = document.getElementById('mapaCargaTxt');
+    var oculto = false;
+    function pintar(pct, texto){
+      if(oculto || !box) return;
+      if(bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+      if(txt && texto) txt.textContent = texto;
+    }
+    function terminar(){
+      if(oculto) return;
+      pintar(100, 'Listo');
+      oculto = true;
+      if(box){
+        box.classList.add('ok');
+        setTimeout(function(){ box.hidden = true; }, 900);
+      }
+    }
+    return {pintar: pintar, terminar: terminar};
+  })();
+
+  /* Carga en DOS pasos, en este orden:
+     1) MIS CLIENTES primero (`solo=clientes`): son los contratos hechos a mano
+        y se pintan en cuanto llegan (~0.2 s con el pool caliente).
+     2) Después las plantas de Noor, que es la llamada lenta.
+     Todo, incluido el dibujo del mapa base, ocurre dentro de `datosListos()`
+     para que los pines propios aparezcan ANTES que los de Noor. */
+  cargaUI.pintar(12, 'Conectando…');
   fetch('/api/mapa?solo=clientes', {cache: 'no-store'})
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(d){
       if(d && Array.isArray(d.clientes)){ clientes = d.clientes; }
-      datosListos();
+      cargaUI.pintar(45, 'Dibujando tus clientes…');
+      datosListos();                 // aquí se pintan SOLO los contratos
+      cargaUI.pintar(60, 'Cargando plantas de Noor…');
     })
     .catch(function(){ datosListos(); })
     .then(function(){
       return fetch('/api/mapa', {cache: 'no-store'})
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(d){
+          cargaUI.pintar(85, 'Añadiendo plantas de Noor…');
           if(!d || !Array.isArray(d.plantas_libres)) return;
           var libres = d.plantas_libres;
           if(JSON.stringify(libres) === JSON.stringify(plantasLibres)) return;
@@ -660,7 +710,8 @@
           lista();
         })
         .catch(function(){});
-    });
+    })
+    .then(function(){ cargaUI.terminar(); });
   botonesEstilo = Array.prototype.slice.call(document.querySelectorAll('.mp-vistas button'));
   botonesEstilo.forEach(function(b){
     b.addEventListener('click', function(){

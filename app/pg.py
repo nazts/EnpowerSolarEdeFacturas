@@ -108,8 +108,13 @@ def _obtener_pool(url: str):
                         "Instala las dependencias: pip install -r requirements.txt"
                     ) from exc
 
+                # min_size=3 mantiene conexiones CALIENTES: con min_size=1 el
+                # pooler de Supabase cerraba la unica conexion entre peticiones
+                # y el mapa pagaba 4-13 s de reconexion TLS en cada carga.
+                # max_lifetime alto para no reciclar tan a menudo.
                 _pool = ConnectionPool(
-                    url, min_size=1, max_size=4, timeout=20, open=True,
+                    url, min_size=3, max_size=12, timeout=20,
+                    max_idle=600, max_lifetime=1800, open=True,
                     kwargs={"row_factory": dict_row, "prepare_threshold": None},
                 )
     return _pool
