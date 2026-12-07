@@ -21,17 +21,48 @@
     letter-spacing:.9px;color:var(--muted);border-bottom:1px solid var(--line)}
   .cuerpo{padding:18px}
   .sin-pad{padding:0}
-  .tabla-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* el contenedor scrollea por dentro; la PÁGINA no debe desbordar */
+  .tabla-wrap{overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch;max-width:100%}
+  table.cards{max-width:100%}
   table{width:100%;border-collapse:collapse;font-size:13.5px}
-  @media(min-width:641px){
-    .tabla-wrap table{min-width:1020px}
-    .tabla-wrap td:nth-child(2){min-width:240px}
-    .tabla-wrap td:nth-child(5),.tabla-wrap td:nth-child(6),
-    .tabla-wrap td:nth-child(7),.tabla-wrap td:nth-child(8),
-    .tabla-wrap td:nth-child(9){white-space:nowrap}
-  }
   th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
   th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;white-space:nowrap}
+  /* Escritorio: la tabla debe CABER sin scroll horizontal desde 1280px.
+     Medido a 1440px: pedía 1189px con 1087 disponibles. Las reglas van DESPUÉS
+     de `th,td` porque si no, el padding de base las sobrescribe. */
+  @media(min-width:901px){
+    .tabla-wrap table{min-width:0}
+    th,td{padding:9px 7px}
+    /* el nombre se parte por PALABRAS, no por letras */
+    /* sin min-width: lo calcula la tabla para no forzar desborde */
+    .tabla-wrap td:nth-child(2){max-width:280px;overflow-wrap:break-word;word-break:normal}
+    .tabla-wrap td.cl-nom{line-height:1.3}
+    .tabla-wrap td.cl-nom small{font-size:11px;opacity:.75;margin-top:2px}
+    /* columnas cortas: una sola línea */
+    .tabla-wrap td:nth-child(1),
+    .tabla-wrap td:nth-child(8){white-space:nowrap}
+    /* Histórico: «8 facturas» arriba y el corte debajo (en una línea ocupaba 159px) */
+    .tabla-wrap td:nth-child(7){white-space:normal;font-size:12.5px}
+    .tabla-wrap td:nth-child(7) small{display:block;white-space:nowrap}
+    /* acciones al ras, sin relleno extra */
+    .tabla-wrap td.acc{padding-left:0;padding-right:6px;white-space:nowrap}
+    table.cards td small{display:block;font-size:11.5px;color:var(--muted);margin-top:1px}
+  }
+  /* laptops de 1280-1366: el sidebar ya se lleva 260px, hay que apretar */
+  @media(min-width:901px) and (max-width:1380px){
+    th,td{padding:8px 3px}
+    table.cards{font-size:12px}
+    .tabla-wrap td:nth-child(2){max-width:190px}
+    .tabla-wrap td:nth-child(7){font-size:11.5px}
+    th{font-size:10.5px;letter-spacing:.3px}
+    td.acc .mini,td.acc .mini.btn{min-width:26px;padding:4px 5px}
+  }
+  @media(min-width:901px) and (max-width:1300px){
+    th,td{padding:7px 2px}
+    th{font-size:10px}
+    .tabla-wrap td:nth-child(7){font-size:11px}
+    .tabla-wrap td:nth-child(5){font-size:11.5px}
+  }
   tbody tr:last-child td{border-bottom:0}
   tbody tr:hover{background:var(--hover)}
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
@@ -79,6 +110,17 @@
     color:var(--muted);font-size:15px;pointer-events:none}
   .buscador input{padding-left:34px;min-height:40px;width:100%}
   .buscador .conteo{color:var(--muted);font-size:12.5px;white-space:nowrap}
+  /* boton de limpiar y aviso de "buscando" */
+  .buscador .buscar-x{display:inline-flex;align-items:center;gap:6px}
+  .buscador .buscando{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px}
+  .buscador .buscando .spin{width:13px;height:13px;border:2px solid var(--line);
+    border-top-color:var(--accent);border-radius:50%;display:inline-block;
+    animation:girar .8s linear infinite}
+  @keyframes girar{to{transform:rotate(360deg)}}
+  .buscador input:focus{outline:none;border-color:var(--accent)}
+  .buscador .campo:focus-within i.bi-search{color:var(--accent)}
+  .vacio-live{margin:24px 14px}
+  @media(prefers-reduced-motion:reduce){.buscador .buscando .spin{animation:none}}
   .asesores-hist{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:11px 18px;
     border-bottom:1px solid var(--line);background:var(--card)}
   .asesores-hist .et{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;
@@ -95,6 +137,10 @@
     width:34px;height:32px;padding:0;font-size:15px;line-height:1}
   .mini.peligro{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 35%,var(--line))}
   .mini.peligro:hover{background:var(--bad-bg);border-color:var(--bad)}
+  /* columna de acciones: 3 botones de icono, sin texto que la ensanche */
+  td.acc{white-space:nowrap;width:1%}
+  td.acc .mini,td.acc .mini.btn{min-width:32px;padding:5px 8px}
+  td.acc form{display:inline-block;margin:0}
   .vacio{padding:22px 18px;color:var(--muted);font-size:13.5px;text-align:center}
   .vacio b{display:block;color:var(--txt);margin-bottom:3px;font-size:14px}
   .spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;
@@ -107,20 +153,32 @@
     header{padding:14px 16px} .pagina{padding:16px}
     #msg{margin:12px 16px 0}
   }
-  @media(max-width:640px){
+  @media(max-width:900px){
     h1{white-space:normal;font-size:17px}
+    .buscador{padding:12px 14px;gap:8px}
+    .buscador .campo{flex:1 1 100%;min-width:0}
+    .buscador .buscar-x{flex:0 0 auto}
+    .buscador .conteo{flex:1 1 100%;white-space:normal}
     .acciones{width:100%;flex-wrap:wrap}
     .acciones > *{flex:1 1 auto}
     .cuerpo{padding:14px}
     /* tablas -> tarjetas */
-    table.cards,table.cards tbody,table.cards tr,table.cards td{display:block;width:100%}
-    table.cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-    table.cards tr{padding:10px 14px;border-bottom:1px solid var(--line)}
+    /* la tabla ya NO necesita min-width: se convierte en tarjetas */
+    .tabla-wrap{overflow-x:visible}
+    .tabla-wrap table.cards{min-width:0}
+    table.cards,table.cards tbody,table.cards tr,table.cards td{display:block;width:100%;max-width:100%}
+    /* el thead se saca del flujo con display:none; clip lo ocultaba del ojo
+       pero la tabla seguía midiendo 1020px y desbordaba la página */
+    table.cards thead{display:none}
+    table.cards tr{padding:12px 14px;border-bottom:1px solid var(--line)}
     table.cards tbody tr:last-child{border-bottom:0}
-    table.cards td{border:0;padding:4px 0;display:flex;gap:12px;justify-content:space-between;text-align:right}
-    table.cards td::before{content:attr(data-label);color:var(--muted);font-size:11.5px;text-transform:uppercase;
-      letter-spacing:.6px;text-align:left;flex:0 0 38%}
-    table.cards td.acc{justify-content:flex-end}
+    table.cards td{border:0;padding:5px 0;display:flex;gap:12px;justify-content:space-between;
+      align-items:baseline;text-align:right;min-width:0;overflow-wrap:anywhere}
+    table.cards td::before{content:attr(data-label);color:var(--muted);font-size:11.5px;
+      text-transform:uppercase;letter-spacing:.6px;text-align:left;flex:0 0 40%;
+      min-width:0;overflow-wrap:anywhere}
+    table.cards td > *{min-width:0}
+    table.cards td.acc{justify-content:flex-end;padding-top:10px}
     table.cards td.acc::before{content:none}
   }
 
@@ -165,9 +223,10 @@
                placeholder="Buscar por NIC, cliente, alias, asesor, dirección o teléfono…"
                aria-label="Buscar cliente" autocomplete="off" enterkeyhint="search">
       </div>
-      <button class="btn primario" type="submit"><i class="bi bi-search" aria-hidden="true"></i> Buscar</button>
-      {% if q %}<a class="btn" href="/clientes"><i class="bi bi-x-lg" aria-hidden="true"></i> Limpiar</a>{% endif %}
-      {% if q %}<span class="conteo">{{ clientes|length }} resultado{{ '' if clientes|length == 1 else 's' }} de {{ total }}</span>{% endif %}
+      <button class="btn buscar-x" type="button" id="limpiarBusqueda" title="Limpiar búsqueda"{% if not q %} hidden{% endif %}>
+        <i class="bi bi-x-lg" aria-hidden="true"></i><span>Limpiar</span></button>
+      <span class="conteo" id="conteoBusqueda">{% if q %}{{ clientes|length }} resultado{{ '' if clientes|length == 1 else 's' }} de {{ total }}{% endif %}</span>
+      <span class="buscando" id="buscando" hidden><span class="spin" aria-hidden="true"></span> Buscando…</span>
     </form>
     {% if asesores %}
     <div class="asesores-hist">
@@ -189,7 +248,7 @@
         {% for c in clientes %}
           <tr>
             <td data-label="NIC"><b>{{ c.nic }}</b></td>
-            <td data-label="Cliente">{{ c.nombre_normalizado or c.razon_social or "—" }}<small>{{ c.razon_social }}</small></td>
+            <td data-label="Cliente" class="cl-nom">{{ c.nombre_normalizado or c.razon_social or "—" }}{% if c.razon_social and c.razon_social != c.nombre_normalizado %}<small>{{ c.razon_social }}</small>{% endif %}</td>
             <td data-label="Distribuidora">
               <span class="pill {{ 'ok' if (c.proveedor or 'edenorte') == 'edesur' else '' }}">
                 {{ (c.proveedor or 'edenorte')|capitalize }}</span></td>
@@ -221,7 +280,9 @@
                   <i class="bi bi-trash" aria-hidden="true"></i></button>
               </form>
               {% endif %}
-              <a class="mini btn" href="/clientes/{{ c.nic }}" aria-label="Ver histórico del cliente {{ c.nic }}">Histórico <i class="bi bi-arrow-right" aria-hidden="true"></i></a></td>
+              <a class="mini btn icono acc-ver" href="/clientes/{{ c.nic }}"
+                 aria-label="Ver histórico del cliente {{ c.nic }}" title="Ver histórico">
+                <i class="bi bi-box-arrow-in-right" aria-hidden="true"></i></a></td>
           </tr>
         {% endfor %}
         </tbody>
@@ -240,5 +301,115 @@
     </div>
   </section>
 </div>
+
+<script>
+/* ---- Búsqueda automática: filtra en vivo sin recargar y sin botón ---- */
+(function(){
+  var form  = document.querySelector('form.buscador');
+  var input = document.getElementById('buscarCliente');
+  var btnX  = document.getElementById('limpiarBusqueda');
+  var conteo= document.getElementById('conteoBusqueda');
+  var spinning = document.getElementById('buscando');
+  if (!form || !input) return;
+
+  var tabla = document.querySelector('table.cards');
+  var tbody = tabla ? tabla.querySelector('tbody') : null;
+  var subtitulo = document.querySelector('section > h2');
+  var totalTxt = (function(){
+    var m = (subtitulo ? subtitulo.textContent : '').match(/\((\d+)\)/);
+    return m ? Number(m[1]) : 0;
+  })();
+  var filas = tbody ? Array.prototype.slice.call(tbody.querySelectorAll('tr')) : [];
+  // se guarda el texto normalizado de cada fila una sola vez
+  filas.forEach(function(tr){ tr.dataset.buscar = norm(tr.textContent); });
+
+  function norm(t){
+    return String(t == null ? '' : t)
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
+  var timer = null, ultimo = input.value.trim();
+  function aplicar(instantaneo){
+    var q = norm(input.value).trim();
+    var terminos = q.split(/\s+/).filter(Boolean);
+    var visibles = 0;
+
+    if (!filas.length) return;   // sin tabla (sin resultados): recarga
+
+    filas.forEach(function(tr){
+      var bolsa = tr.dataset.buscar || '';
+      var ok = terminos.every(function(t){ return bolsa.indexOf(t) !== -1; });
+      tr.hidden = !ok;
+      if (ok) visibles++;
+    });
+
+    // texto de ayuda cuando no queda ninguna fila
+    var sinRes = tbody.parentNode.querySelector('.vacio-live');
+    if (!sinRes && filas.length){
+      sinRes = document.createElement('div');
+      sinRes.className = 'vacio vacio-live';
+      sinRes.hidden = true;
+      tbody.parentNode.appendChild(sinRes);
+    }
+    if (sinRes){
+      if (visibles === 0 && terminos.length){
+        sinRes.innerHTML = '<b>Sin resultados para «' + escapeHtml(input.value.trim()) + '»</b>'
+          + 'Probá con el NIC, el nombre o el alias.';
+        sinRes.hidden = false;
+      } else {
+        sinRes.hidden = true;
+      }
+    }
+
+    // contador en vivo
+    if (conteo){
+      if (terminos.length){
+        conteo.textContent = visibles + ' resultado' + (visibles === 1 ? '' : 's')
+                           + (totalTxt ? ' de ' + totalTxt : '');
+      } else {
+        conteo.textContent = '';
+      }
+    }
+    if (btnX) btnX.hidden = !input.value.trim();
+    if (subtitulo && totalTxt){
+      subtitulo.textContent = terminos.length
+        ? 'Clientes agregados · ' + visibles + ' de ' + totalTxt
+        : 'Clientes agregados (' + totalTxt + ')';
+    }
+  }
+
+  function escapeHtml(t){
+    return String(t).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+
+  input.addEventListener('input', function(){
+    if (timer) clearTimeout(timer);
+    // 160 ms: se siente inmediato pero no recalcula en cada tecla
+    timer = setTimeout(function(){ aplicar(); }, 160);
+  });
+
+  // Enter no recarga: la lista ya está filtrada
+  form.addEventListener('submit', function(ev){ ev.preventDefault(); aplicar(); });
+
+  input.addEventListener('keydown', function(ev){
+    if (ev.key === 'Escape'){ input.value = ''; aplicar(); input.blur(); }
+  });
+
+  if (btnX){
+    btnX.addEventListener('click', function(){
+      input.value = '';
+      aplicar();
+      // quitar el ?q= de la URL para que al recargar no vuelva el filtro
+      if (location.search.indexOf('q=') !== -1){
+        history.replaceState({}, '', location.pathname);
+      }
+      input.focus();
+    });
+  }
+})();
+</script>
 
 {% endblock %}
