@@ -32,6 +32,11 @@
   tbody tr:hover{background:var(--hover)}
   .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   td b{display:block}
+  /* el nombre del cliente no debe partirse en 4 lineas */
+  td[data-label="Cliente"]{min-width:190px;line-height:1.35}
+  td[data-label="Proyecto"]{min-width:170px;line-height:1.35}
+  td[data-label="Estado"],td[data-label="Cobro"]{white-space:nowrap}
+  th{white-space:nowrap}
   small{display:block;color:var(--muted);font-size:11.5px}
   .margen{font-weight:700}
   .margen.pos{color:var(--ok)} .margen.neg{color:var(--bad)}
@@ -46,7 +51,89 @@
     border:1px solid var(--line);background:var(--card2);color:var(--muted);white-space:nowrap}
   .pildora.eje{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
   .pildora.fin{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
-  @media(max-width:640px){table{min-width:0} thead{display:none} tr{display:block;border-bottom:1px solid var(--line);padding:10px 4px}
+
+  /* ---------- buscador y filtros ---------- */
+  .inv-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 18px;
+    border-bottom:1px solid var(--line);background:var(--card)}
+  .inv-buscar{position:relative;flex:1;min-width:200px;max-width:420px}
+  .inv-buscar .lupa{position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    color:var(--muted);font-size:14px;pointer-events:none}
+  .inv-buscar input{width:100%;padding:9px 64px 9px 34px;border-radius:10px;
+    border:1px solid var(--input-bd);background:var(--input-bg);color:var(--txt);
+    font:inherit;font-size:13.5px}
+  .inv-buscar input:focus{outline:2px solid var(--focus);outline-offset:1px}
+  .inv-buscar input::placeholder{color:var(--ph)}
+  .inv-buscar .n{position:absolute;right:38px;top:50%;transform:translateY(-50%);
+    font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;pointer-events:none;
+    background:var(--input-bg);padding-left:4px}
+  .inv-buscar .x{position:absolute;right:8px;top:50%;transform:translateY(-50%);
+    border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;
+    padding:4px;border-radius:6px;display:none}
+  .inv-buscar .x:hover{color:var(--bad);background:var(--hover)}
+  .inv-buscar.con-texto .x{display:block}
+
+  .inv-chips{display:flex;gap:6px;flex-wrap:wrap}
+  .inv-chip{font:inherit;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;
+    border:1px solid var(--line);background:var(--card2);color:var(--muted);cursor:pointer;
+    transition:background .15s,color .15s,border-color .15s}
+  .inv-chip:hover{color:var(--txt);border-color:var(--muted)}
+  .inv-chip[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+  .inv-chip b{font-weight:700;opacity:.8;margin-left:3px}
+
+  /* ---------- tabla ---------- */
+  .inv-vacio-filtro{padding:26px;text-align:center;color:var(--muted);display:none}
+  .inv-vacio-filtro.on{display:block}
+  tr.inv-oculta{display:none!important}
+
+  /* ---------- responsive: tarjetas por debajo de 860px ---------- */
+  @media(max-width:860px){
+    table{min-width:0}
+    thead{display:none}
+    /* cada fila es una tarjeta: texto arriba a la izquierda, numeros en una
+       franja a la derecha y los botones al pie. Se apila en una sola columna
+       para que las etiquetas no se corten en pantallas angostas. */
+    tbody{display:block;padding:4px}
+    tbody tr{display:grid;grid-template-columns:1fr;gap:0;
+      border:1px solid var(--line);border-radius:12px;margin:8px 0;padding:2px;
+      background:var(--card)}
+    tbody tr:hover{background:var(--card)}
+    td{display:flex;justify-content:space-between;align-items:baseline;gap:12px;
+      border:0;padding:5px 12px;text-align:right;min-width:0}
+    td::before{content:attr(data-label);color:var(--muted);font-size:11px;
+      text-transform:uppercase;letter-spacing:.5px;flex:0 0 auto;text-align:left}
+    /* cabecera de la tarjeta: cliente y proyecto a todo el ancho */
+    td[data-label="Cliente"],td[data-label="Proyecto"]{
+      display:block;text-align:left;padding:8px 12px 4px;margin:0}
+    td[data-label="Cliente"]::before,td[data-label="Proyecto"]::before{
+      display:block;margin-bottom:2px}
+    td[data-label="Cliente"]{border-bottom:1px solid var(--line);margin-bottom:4px}
+    td[data-label="Cliente"] b{display:block;font-size:12px;color:var(--muted);
+      font-weight:600;letter-spacing:.4px}
+    td[data-label="Proyecto"]{color:var(--txt);font-weight:600}
+    /* estado y cobro en linea */
+    td[data-label="Estado"],td[data-label="Cobro"]{display:inline-flex;width:auto;
+      padding:4px 12px;justify-content:flex-start;gap:8px}
+    td[data-label=""]{display:flex;justify-content:flex-end;gap:8px;
+      border-top:1px solid var(--line);margin-top:6px;padding:10px 12px 6px}
+    td[data-label=""] button,td[data-label=""] a{padding:8px 16px}
+    td.num{justify-content:space-between}
+    td b{display:inline}
+    .inv-tools{padding:12px}
+    .inv-buscar{max-width:none}
+    .inv-buscar .n{display:none}
+  }
+  @media(max-width:860px){
+    /* aire para el boton flotante del menu, que si no tapona la primera fila */
+    .pagina{padding-top:52px}
+  }
+  @media(max-width:520px){
+    .kpis{grid-template-columns:1fr 1fr;gap:10px}
+    .kpi{padding:13px}
+    .kpi .val{font-size:18px}
+    td{font-size:13px}
+  }
+
+    @media(max-width:640px){table{min-width:0} thead{display:none} tr{display:block;border-bottom:1px solid var(--line);padding:10px 4px}
     td{display:block;border:0;padding:5px 12px}
     td::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.6px}}
 </style>
@@ -93,6 +180,23 @@
     </div>
 
     {% if proyectos %}
+    <div class="inv-tools">
+      <div class="inv-buscar" id="invBuscarCaja">
+        <i class="bi bi-search lupa" aria-hidden="true"></i>
+        <input type="search" id="invBuscar" placeholder="Buscar cliente, código o proyecto…"
+               autocomplete="off" aria-label="Buscar proyectos">
+        <span class="n" id="invBuscarN"></span>
+        <button type="button" class="x" id="invBuscarX" aria-label="Limpiar búsqueda">
+          <i class="bi bi-x-lg" aria-hidden="true"></i></button>
+      </div>
+      <div class="inv-chips" role="group" aria-label="Filtrar por estado">
+        <button type="button" class="inv-chip" data-estado="" aria-pressed="true">Todos <b>{{ proyectos|length }}</b></button>
+        {% for e in estados %}
+        {% set n = proyectos|selectattr('estado','equalto',e)|list|length %}
+        <button type="button" class="inv-chip" data-estado="{{ e }}" aria-pressed="false">{{ e }} <b>{{ n }}</b></button>
+        {% endfor %}
+      </div>
+    </div>
     <div class="tabla-wrap">
       <table>
         <thead><tr>
@@ -103,7 +207,8 @@
         </tr></thead>
         <tbody>
         {% for p in proyectos %}
-          <tr>
+          <tr data-estado="{{ p.estado or '' }}"
+              data-buscar="{{ (p.codigo or '')|lower }} {{ (p.cliente or '')|lower }} {{ (p.proyecto or '')|lower }} {{ (p.estado or '')|lower }} {{ (p.estado_cobro or '')|lower }}">
             <td data-label="Cliente"><b>{{ p.codigo or "—" }}</b>{{ p.cliente or "—" }}</td>
             <td data-label="Proyecto">{{ p.proyecto or "—" }}</td>
             <td data-label="Estado">
@@ -137,6 +242,10 @@
         {% endfor %}
         </tbody>
       </table>
+      <div class="inv-vacio-filtro" id="invVacio">
+        <b>Ningún proyecto coincide</b><br>
+        <small>Probá con otro término o quitá el filtro de estado.</small>
+      </div>
     </div>
     {% else %}
     <div class="vacio"><b>Todavía no hay proyectos de inversión</b>Creá el primero con el botón de arriba.</div>
@@ -179,4 +288,70 @@
     </div>
   </section>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function(){
+  var caja   = document.getElementById('invBuscarCaja');
+  var input  = document.getElementById('invBuscar');
+  var cont   = document.getElementById('invBuscarN');
+  var botonX = document.getElementById('invBuscarX');
+  var vacio  = document.getElementById('invVacio');
+  if(!input) return;
+
+  var filas  = Array.prototype.slice.call(document.querySelectorAll('tbody tr[data-buscar]'));
+  var chips  = Array.prototype.slice.call(document.querySelectorAll('.inv-chip'));
+  var estado = '';
+  var texto  = '';
+
+  // quita tildes ANTES de minusculas: al reves, "ejecucion" no halla "Ejecución"
+  function sinAcentos(t){
+    return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
+
+  function aplicar(){
+    var q = sinAcentos(texto).trim().split(/\s+/).filter(Boolean);
+    var vistos = 0;
+    filas.forEach(function(fila){
+      var hay = sinAcentos(fila.getAttribute('data-buscar') || '');
+      var okTexto = q.every(function(t){ return hay.indexOf(t) >= 0; });
+      var okEstado = !estado || fila.getAttribute('data-estado') === estado;
+      var mostrar = okTexto && okEstado;
+      fila.classList.toggle('inv-oculta', !mostrar);
+      if(mostrar) vistos++;
+    });
+    if(vacio) vacio.classList.toggle('on', vistos === 0);
+    if(cont) cont.textContent = (texto || estado) ? vistos + ' de ' + filas.length : '';
+    if(caja) caja.classList.toggle('con-texto', !!texto);
+  }
+
+  var t = null;
+  input.addEventListener('input', function(){
+    clearTimeout(t);
+    t = setTimeout(function(){ texto = input.value; aplicar(); }, 140);
+  });
+  if(botonX) botonX.addEventListener('click', function(){
+    input.value = ''; texto = ''; input.focus(); aplicar();
+  });
+  chips.forEach(function(c){
+    c.addEventListener('click', function(){
+      estado = c.getAttribute('data-estado') || '';
+      chips.forEach(function(o){ o.setAttribute('aria-pressed', o === c ? 'true' : 'false'); });
+      aplicar();
+    });
+  });
+  // atajo: "/" enfoca el buscador
+  document.addEventListener('keydown', function(e){
+    if(e.key === '/' && document.activeElement !== input &&
+       !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)){
+      e.preventDefault(); input.focus();
+    }
+    if(e.key === 'Escape' && document.activeElement === input){
+      input.value = ''; texto = ''; aplicar(); input.blur();
+    }
+  });
+  aplicar();
+})();
+</script>
 {% endblock %}

@@ -1717,6 +1717,8 @@ def inversiones_lista(request: Request):
     return templates.TemplateResponse(request, "inversiones.html", {
         "activo": "inversiones", "proyectos": proyectos, "resumen": resumen,
         "tasa": tasa, "rubros": db.RUBROS_INVERSION, "composicion": composicion,
+        # estados para los chips del filtro del listado
+        "estados": db.ESTADOS_PROYECTO,
         "mensaje": request.query_params.get("mensaje", ""),
     })
 
