@@ -48,15 +48,17 @@
   }
   html[data-tema="oscuro"]{
     color-scheme:dark;
-    /* el tema oscuro se deriva del degradado verde del manual (#0A150D → #26412D) */
-    --bg:#101B12; --card:#17251A; --card2:#1E2E22; --line:#2E4234; --hover:#223425;
-    --txt:#FAF3E9; --muted:#B9C4B4; --accent:#BB894C; --on-accent:#1A2412; --focus:#E8C48F;
-    --ok:#94CA9E; --bad:#F2A394; --warn:#E8BB6C; --info:#93BFCE;
-    --ok-bg:rgba(148,202,158,.16); --bad-bg:rgba(242,163,148,.18); --warn-bg:rgba(232,187,108,.16); --info-bg:rgba(147,191,206,.16);
-    --input-bg:#0D1710; --input-bd:#5F7864; --ph:#9AAA9D; --backdrop:rgba(6,12,8,.75);
-    --header-bg:linear-gradient(90deg,#1E2E22,#101B12);
-    --side-bg:#0D1710; --side-hi:#26412D; --side-line:#2E4234;
-    --chart1:#4C8D5D; --chart2:#BB894C; --chart-hi:#E8C48F; --grid:#2A3B2E;
+    /* fondo NEGRO neutro (sin tinte verde) y el verde de marca atenuado:
+       en oscuro un verde saturado cansa la vista y tiñe toda la interfaz.
+       El verde queda solo como acento, más apagado que en el tema claro. */
+    --bg:#0B0B0C; --card:#141416; --card2:#1B1B1E; --line:#2A2A2F; --hover:#212125;
+    --txt:#F0EFEC; --muted:#9A9EA3; --accent:#8FAE8A; --on-accent:#0B0B0C; --focus:#B9CDB4;
+    --ok:#8FBF97; --bad:#D98C7E; --warn:#D4B071; --info:#8FAFBF;
+    --ok-bg:rgba(143,191,151,.13); --bad-bg:rgba(217,140,126,.15); --warn-bg:rgba(212,176,113,.14); --info-bg:rgba(143,175,191,.14);
+    --input-bg:#101012; --input-bd:#4A4A50; --ph:#7E8288; --backdrop:rgba(0,0,0,.78);
+    --header-bg:linear-gradient(90deg,#18181B,#0B0B0C);
+    --side-bg:#0F0F11; --side-hi:#232326; --side-line:#2A2A2F;
+    --chart1:#8FAE8A; --chart2:#D4B071; --chart-hi:#E8D5A8; --grid:#26262A;
     --brand:#26412D; --cream:#FAF3E9; --sun:#BB894C;
   }
   *{box-sizing:border-box}
