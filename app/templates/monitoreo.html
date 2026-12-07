@@ -519,16 +519,47 @@
     });
   }
 
+  var listaAbort = null, listaPintada = false;
   function fetchLista(){
-    fetch('/api/monitoreo/plantas').then(function(r){ return r.json(); }).then(function(d){
-      if (d.error) throw new Error(d.error);
-      pintarLista(d.plantas);
-      setEstado(true, d.plantas.length + ' plantas');
-    }).catch(function(e){
-      var msg = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'Sin conexión al monitoreo';
-      setEstado(false, msg);
-      $('#mnGrid').innerHTML = '<div class="mn-vacio">' + esc(msg) + '</div>';
-    });
+    if (listaAbort) listaAbort.abort();
+    listaAbort = new AbortController();
+    fetch('/api/monitoreo/plantas', {cache:'no-store', signal: listaAbort.signal})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (d.error) throw new Error(d.error);
+        pintarLista(d.plantas);
+        listaPintada = true;
+        setEstado(true, d.plantas.length + ' plantas');
+        // si vino de caché, se actualiza en segundo plano sin tapar lo que ya
+        // se está viendo (antes el usuario esperaba «Conectando…» en cada vuelta)
+        if (d.cache) refrescarLista();
+      }).catch(function(e){
+        if (e && e.name === 'AbortError') return;
+        // si ya hay lista pintada, no se borra: solo se avisa
+        if (listaPintada){
+          setEstado(false, 'Sin conexión · mostrando lo último');
+          return;
+        }
+        var msg = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'Sin conexión al monitoreo';
+        setEstado(false, msg);
+        $('#mnGrid').innerHTML = '<div class="mn-vacio">' + esc(msg) + '</div>';
+      });
+  }
+  // pide la versión fresca a Noor sin parpadeo: la lista vieja sigue en pantalla
+  var refrescando = false;
+  function refrescarLista(){
+    if (refrescando) return;
+    refrescando = true;
+    fetch('/api/monitoreo/plantas?refrescar=1', {cache:'no-store'})
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (d.error || !d.plantas) return;
+        pintarLista(d.plantas);
+        listaPintada = true;
+        setEstado(true, d.plantas.length + ' plantas');
+      })
+      .catch(function(){ /* se queda lo que ya estaba */ })
+      .then(function(){ refrescando = false; });
   }
   function setEstado(ok, txt){
     var d = $('#mnEstado'); d.className = 'mn-dot ' + (ok ? '' : 'off');
@@ -1562,7 +1593,7 @@
   })();
 
   fetchLista();
-  timerLista = setInterval(fetchLista, 10000);
+  timerLista = setInterval(refrescarLista, 10000);
 })();
 </script>
 {% endblock %}

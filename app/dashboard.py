@@ -2314,13 +2314,45 @@ def _noor_plantas() -> list[dict]:
 
 
 def _noor_energia(plant_id: int) -> dict:
-    """Energía en vivo de una planta (caché persistente 60s)."""
+    """Energía en vivo de una planta (caché persistente 60s).
+
+    `AggPlantEnergy` (el agregado de Noor) devuelve `pvPower: 0` en las familias
+    WEXTS aunque el inversor sí esté generando. Cuando llega 0 se cae al `home`
+    de los inversores —que suma master + esclavos— para no mostrar 0.00 kW
+    mientras la planta produce 6-8 kW.
+    """
     from . import cache_noor, noor
     clave = f"energia_{plant_id}"
     val = cache_noor.get(clave, 60)
     if val is not None:
         return val
+
     val = noor.energia_planta(plant_id)
+
+    # el agregado viene en 0: se pregunta al inversor. Se prueban los kWh de hoy
+    # también porque hay equipos que solo reportan potencia en el `home`.
+    def _cero(x):
+        try:
+            return abs(float(x)) < 0.001
+        except (TypeError, ValueError):
+            return True
+
+    if _cero((val or {}).get("pvPower")):
+        try:
+            home = _noor_home(plant_id) or {}
+            pv = home.get("pvPower")
+            if not _cero(pv):
+                val = dict(val or {})
+                val["pvPower"] = pv
+                # los totales del home (Wh) sirven si el agregado no los trae
+                if _cero(val.get("pvDayEnergy")) and home.get("pvDayEnergy") is not None:
+                    val["pvDayEnergy"] = home.get("pvDayEnergy")
+                if _cero(val.get("pvTotalEnergy")) and home.get("pvTotalEnergy") is not None:
+                    val["pvTotalEnergy"] = home.get("pvTotalEnergy")
+                val["fuente"] = "home"
+        except Exception:  # noqa: BLE001 - si falla, se devuelve el agregado
+            pass
+
     cache_noor.set(clave, val)
     return val
 
@@ -2701,9 +2733,25 @@ def monitoreo_page(request: Request):
 
 
 @app.get("/api/monitoreo/plantas")
-def api_monitoreo_plantas(request: Request) -> JSONResponse:
-    """Todas las plantas Noor (aunque no estén vinculadas a un contrato)."""
+def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
+    """Todas las plantas Noor (aunque no estén vinculadas a un contrato).
+
+    La respuesta completa se guarda en `cache_noor` para que volver al módulo
+    muestre el listado al instante en vez de quedarse en «Conectando…». El
+    cliente recibe primero lo cacheado y luego pide `?refrescar=1` para
+    actualizar en segundo plano.
+    """
     requiere_modulo(request, "monitoreo")
+
+    from . import cache_noor
+    CLAVE_LISTA = "plantas_lista"
+    # el listado se considera bueno 10 min (las potencias del listado ya se
+    # refrescan con el sondeo en vivo de cada planta)
+    if not refrescar:
+        guardado = cache_noor.get(CLAVE_LISTA, 600)
+        if guardado is not None:
+            return JSONResponse({"plantas": guardado, "cache": True})
+
     try:
         with db.sesion() as conn:
             vinculos = _vinculos(conn)
@@ -2791,8 +2839,13 @@ def api_monitoreo_plantas(request: Request) -> JSONResponse:
                 "soc": soc,
                 "clima": cl,
             })
-        return JSONResponse({"plantas": salida})
+        cache_noor.set(CLAVE_LISTA, salida)
+        return JSONResponse({"plantas": salida, "cache": False})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
+        # si Noor falla pero hay caché, se sirve lo último bueno
+        viejo = cache_noor.get(CLAVE_LISTA, 86400)
+        if viejo is not None:
+            return JSONResponse({"plantas": viejo, "cache": True, "aviso": str(exc)})
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
