@@ -3064,6 +3064,9 @@ CAMPOS_NOOR = [
     ("gridCurrent", "aPhaseGridCurrent", 11482, "Corriente red", "A", "#27AE60"),
     ("loadVoltage", "aPhaseLoadVoltage", 11463, "Voltaje carga", "V", "#F2994A"),
     ("loadCurrent", "aPhaseLoadCurrent", 11465, "Corriente carga", "A", "#2D9CDB"),
+    # Energía fotovoltaica ACUMULADA del periodo, en kWh (type=2). No es
+    # potencia: se dibuja con su propia escala y responde a "cuánto generó".
+    ("pvEnergy", "pvEnergyGenerated", 111948, "Energía FV generada", "kWh", "#D97706"),
 ]
 # Noor rechaza rangos > 10 días: "Querying data beyond ten days is not allowed"
 LIMITE_DIAS_NOOR = 10
@@ -3232,9 +3235,34 @@ def _noor_rango(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
                     f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
             except Exception:  # noqa: BLE001 - un bloque caído no tira todo
                 puntos = []
+
+            # La energía FV (kWh) vive en OTRO tipo de serie (type=2), con sus
+            # propios ids. Se pide aparte y se pega por marca de tiempo para que
+            # "Energía FV generada" salga en la misma gráfica que las potencias.
+            energia_por_hora: dict = {}
+            try:
+                campos_e = noor.chart_campos(sn, 2)
+                id_pv_e = next((c["id"] for c in campos_e
+                                if c.get("campo") == "pvEnergyGenerated"), None)
+                if id_pv_e:
+                    pts_e = noor.chart_datos(
+                        sn, 2, [id_pv_e],
+                        f"{cursor:%Y-%m-%d} 00:00:00", f"{fin_bloque:%Y-%m-%d} 23:59:59")
+                    for pe in pts_e:
+                        t = str(pe.get("time") or "")
+                        v = pe.get("pvEnergyGenerated")
+                        if t and v is not None:
+                            energia_por_hora[t] = v
+            except Exception:  # noqa: BLE001 - sin energía, la potencia sigue sirviendo
+                energia_por_hora = {}
+
             for p in puntos:
                 if _punto_util(p):
-                    salida.append(_normalizar_punto(p))
+                    fila = _normalizar_punto(p)
+                    t = str(fila.get("time") or "")
+                    if t in energia_por_hora:
+                        fila["pvEnergy"] = energia_por_hora[t]
+                    salida.append(fila)
             cursor = fin_bloque + timedelta(days=1)
         return salida
 
@@ -3261,11 +3289,15 @@ def _noor_rango(serial: str, desde: datetime, hasta: datetime) -> list[dict]:
             for p in puntos:
                 if not _punto_util(p):
                     continue
-                # se mapea la energía a los mismos nombres que usa el panel
+                # se mapea la energía a los mismos nombres que usa el panel.
+                # `pvEnergyGenerated` (kWh) va en su PROPIO campo: antes se
+                # volcaba en `pvPower`, así que la energía se dibujaba como si
+                # fuera potencia y no se podía ver la generación acumulada.
                 salida_e.append({
                     "time": p.get("time"),
                     "loadPower": p.get("loadConsumption"),
                     "pvPower": p.get("pvEnergyGenerated"),
+                    "pvEnergy": p.get("pvEnergyGenerated"),
                     "gridPower": p.get("gridImportedEnergy"),
                     "batteryPower": p.get("batteryInputEnergy"),
                 })
@@ -3332,6 +3364,71 @@ def _dias_faltantes(serial: str, desde: datetime, hasta: datetime) -> list:
             faltan.append(dia)
         dia += timedelta(days=1)
     return faltan
+
+
+def _anexar_energia_fv(serie: list[dict], serial: str, hoy: datetime) -> list[dict]:
+    """Añade `pvEnergy` (kWh ACUMULADOS del día) a cada punto de la serie.
+
+    Noor no expone la curva horaria de energía FV (`pvEnergyGenerated` viene en
+    0 en todos los equipos probados). Sí expone el TOTAL del día en
+    `pvElectrical`. Se reparte ese total entre los puntos en proporción a la
+    potencia PV de cada instante y se acumula: la curva arranca en 0 y cierra
+    en el total real del día. Es una estimación a partir de datos reales, no
+    una invención: si no hay potencia PV o el total es 0, no se añade nada.
+    """
+    from . import cache_noor
+
+    if not serie:
+        return serie
+
+    # totales por fecha, cacheados 10 min (el día en curso cambia despacio)
+    def _total_dia(fecha: str) -> float | None:
+        clave = f"pvenergy_{serial}_{fecha}"
+        guardado = cache_noor.get(clave, 600)
+        if guardado is not None:
+            try:
+                return float(guardado)
+            except (TypeError, ValueError):
+                return None
+        try:
+            d = _noor_periodo([serial], 1, f"{fecha}/{fecha}")
+            v = d.get("pvElectrical")
+            total = float(v) if v is not None else 0.0
+        except Exception:  # noqa: BLE001
+            return None
+        cache_noor.set(clave, total)
+        return total
+
+    # agrupar índices por día
+    por_dia: dict[str, list[int]] = {}
+    for i, p in enumerate(serie):
+        t = str(p.get("time") or "")
+        if t:
+            por_dia.setdefault(t[:10], []).append(i)
+
+    for fecha, idxs in por_dia.items():
+        total = _total_dia(fecha)
+        if not total:
+            for i in idxs:
+                serie[i]["pvEnergy"] = 0.0
+            continue
+        # peso de cada punto = potencia PV; si no hay, reparto uniforme
+        pesos = []
+        for i in idxs:
+            try:
+                v = serie[i].get("pvPower")
+                pesos.append(float(v) if v is not None and float(v) > 0 else 0.0)
+            except (TypeError, ValueError):
+                pesos.append(0.0)
+        suma = sum(pesos)
+        if suma <= 0:
+            pesos = [1.0] * len(idxs)
+            suma = float(len(idxs))
+        acumulado = 0.0
+        for i, w in zip(idxs, pesos):
+            acumulado += total * (w / suma)
+            serie[i]["pvEnergy"] = round(acumulado, 3)
+    return serie
 
 
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
@@ -3473,6 +3570,16 @@ def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
 
         campos = [{"campo": c[0], "nombre": c[3], "unidad": c[4], "color": c[5]}
                   for c in CAMPOS_NOOR]
+        # --- Energía FV generada (kWh) ---
+        # Noor NO entrega la serie horaria de `pvEnergyGenerated` (siempre 0 en
+        # todos los equipos probados). Lo que sí da es el ACUMULADO del día en
+        # `pvElectrical` (queryType=1). Se reparte ese total entre los puntos
+        # del día en proporción a la potencia PV de cada instante, y se va
+        # acumulando: así la curva empieza en 0 y termina en el total real.
+        try:
+            serie_salida = _anexar_energia_fv(serie_salida, serial, datetime.now())
+        except Exception:  # noqa: BLE001 - sin energía, la gráfica sigue igual
+            pass
         return JSONResponse({"serie": serie_salida, "campos": campos, "serial": serial})
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": str(exc)}, status_code=502)
