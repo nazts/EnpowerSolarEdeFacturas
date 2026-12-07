@@ -91,11 +91,11 @@
       <form class="rejilla" method="post" action="/inversiones/{{ p.id }}/editar">
         <div class="campo c2">
           <label for="e_codigo">Código</label>
-          <input id="e_codigo" name="codigo" value="{{ p.codigo }}">
+          <input id="e_codigo" name="codigo" value="{{ p.codigo }}" required>
         </div>
         <div class="campo c4">
           <label for="e_cliente">Cliente</label>
-          <input id="e_cliente" name="cliente" value="{{ p.cliente }}">
+          <input id="e_cliente" name="cliente" value="{{ p.cliente }}" required>
         </div>
         <div class="campo c3">
           <label for="e_estado">Estado de obra</label>
@@ -220,7 +220,7 @@
           </div>
           <div class="campo c2">
             <label for="cantidad">Cantidad / horas</label>
-            <input id="cantidad" name="cantidad" inputmode="decimal" placeholder="1">
+            <input id="cantidad" name="cantidad" inputmode="decimal" placeholder="1" required>
           </div>
           <div class="campo c2">
             <label for="unidad">Unidad</label>
@@ -228,7 +228,7 @@
           </div>
           <div class="campo c2">
             <label for="costo_unitario">Costo unitario</label>
-            <input id="costo_unitario" name="costo_unitario" inputmode="decimal" placeholder="0.00">
+            <input id="costo_unitario" name="costo_unitario" inputmode="decimal" placeholder="0.00" required>
           </div>
           <div class="campo c2">
             <label for="moneda">Moneda</label>

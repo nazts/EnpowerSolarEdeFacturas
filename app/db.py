@@ -774,13 +774,24 @@ def estado_cobro(cobrado: float, venta: float) -> str:
 
 
 def convertir_moneda(total_origen: float, moneda, tasa: float) -> tuple[float, float]:
-    """(costo_usd, costo_rd) según la moneda de la partida."""
+    """(costo_usd, costo_rd) según la moneda de la partida.
+
+    Con tasa 0 o vacia NO se puede convertir: antes una partida en RD$ de
+    6,000 con tasa 0 contaba como 6,000 USD e inflaba la inversion hasta x60.
+    Se lanza ValueError y el endpoint responde 400.
+    """
     total = float(total_origen or 0)
     if not total:
         return 0.0, 0.0
+    try:
+        tasa = float(tasa or 0)
+    except (TypeError, ValueError):
+        tasa = 0.0
+    if tasa <= 0:
+        raise ValueError("La tasa de cambio debe ser mayor que 0 para convertir montos")
     if codigo_moneda(moneda) == "USD":
-        return total, total * (float(tasa) or 0)
-    return total / (float(tasa) or 1), total
+        return total, total * tasa
+    return total / tasa, total
 
 
 def config_inversion_get(conn, clave: str, defecto: str = "") -> str:
@@ -860,16 +871,31 @@ def guardar_proyecto_inversion(conn, datos: dict) -> int:
     return int(fila["id"]) if fila else 0
 
 
+#: columnas editables de un proyecto y su conversion. La lista es fija, asi que
+#: el nombre que se interpola en el UPDATE nunca viene del usuario.
+_CAMPOS_PROYECTO = (("codigo", str), ("cliente", str), ("estado", str),
+                    ("proyecto", str), ("tasa_ref", float),
+                    ("precio_venta", float), ("cobrado", float))
+
+
 def actualizar_proyecto_inversion(conn, pid: int, datos: dict) -> None:
-    conn.execute(
-        "UPDATE proyectos_inversion SET codigo=?, cliente=?, estado=?, proyecto=?, "
-        "tasa_ref=?, precio_venta=?, cobrado=? WHERE id=?",
-        (str(datos.get("codigo") or ""), str(datos.get("cliente") or ""),
-         str(datos.get("estado") or "Cotizado / Por Iniciar"),
-         str(datos.get("proyecto") or ""), float(datos.get("tasa_ref") or 0),
-         float(datos.get("precio_venta") or 0), float(datos.get("cobrado") or 0),
-         int(pid)),
-    )
+    """Actualiza solo los campos presentes (None = no tocar).
+
+    Antes escribia siempre las 7 columnas, asi que un guardado incompleto ponia
+    '', 0 y 0 y borraba la venta y lo cobrado que ya estaban.
+    """
+    sets, valores = [], []
+    for columna, cast in _CAMPOS_PROYECTO:
+        valor = datos.get(columna)
+        if valor is None:
+            continue
+        sets.append(f"{columna}=?")
+        valores.append(cast(valor))
+    if not sets:
+        return
+    valores.append(int(pid))
+    conn.execute("UPDATE proyectos_inversion SET " + ", ".join(sets) + " WHERE id=?",
+                 valores)
     conn.commit()
 
 
@@ -892,9 +918,19 @@ def guardar_partida(conn, datos: dict) -> None:
     conn.commit()
 
 
-def eliminar_partida(conn, partida_id: int) -> None:
-    conn.execute("DELETE FROM proyectos_partidas WHERE id=?", (partida_id,))
+def eliminar_partida(conn, partida_id: int, proyecto_id: int | None = None) -> int:
+    """Borra la partida y devuelve cuantas filas elimino (0 = no era de ese proyecto).
+
+    `proyecto_id` valida la pertenencia: sin el, cambiar el id en la URL permitia
+    borrar costos de otro proyecto y alterar su ganancia.
+    """
+    if proyecto_id is None:
+        cur = conn.execute("DELETE FROM proyectos_partidas WHERE id=?", (int(partida_id),))
+    else:
+        cur = conn.execute("DELETE FROM proyectos_partidas WHERE id=? AND proyecto_id=?",
+                           (int(partida_id), int(proyecto_id)))
     conn.commit()
+    return int(cur.rowcount or 0)
 
 
 def eliminar_proyecto_inversion(conn, pid: int) -> None:

@@ -1,6 +1,7 @@
 """Dashboard web: alta de NIC, autocompletado de razón social, alias/asesor y Excel."""
 from __future__ import annotations
 
+import math
 import re
 import threading
 import time
@@ -24,16 +25,26 @@ BASE = Path(__file__).resolve().parent
 
 
 def _num(valor: str | None) -> float | None:
-    """'3,5' o '3.5' -> float; vacio -> None."""
+    """'3,5', '3.5' o '1,500.50' -> float; vacio -> None; invalido -> None."""
     if valor is None:
         return None
-    texto = str(valor).strip().replace(",", ".")
+    texto = str(valor).strip().replace("$", "").replace(" ", "").replace("\u00a0", "")
     if not texto:
         return None
+    # separadores de miles: "1,500.50" (anglo) y "1.500,50" (europeo)
+    if "," in texto and "." in texto:
+        if texto.rfind(",") > texto.rfind("."):
+            texto = texto.replace(".", "").replace(",", ".")
+        else:
+            texto = texto.replace(",", "")
+    else:
+        texto = texto.replace(",", ".")
     try:
-        return float(texto)
+        v = float(texto)
     except ValueError:
         return None
+    # float() acepta 'nan' e 'inf', que rompen el INSERT y ensucian los calculos
+    return v if math.isfinite(v) else None
 
 
 def _coordenadas(texto: str | None) -> tuple[float | None, float | None]:
@@ -1723,18 +1734,50 @@ def inversion_nueva(request: Request):
     })
 
 
+def _datos_inversion(form, edicion: bool = False) -> dict:
+    """Valida y normaliza el formulario de inversion.
+
+    Antes se aceptaba todo: se podian crear proyectos sin codigo ni cliente,
+    con montos negativos y con estados inventados, y un campo vacio borraba el
+    dato que ya estaba. Aqui se rechaza con 400 lo invalido y `None` significa
+    "no tocar" (solo en la edicion).
+    """
+    codigo = str(form.get("codigo") or "").strip()
+    cliente = str(form.get("cliente") or "").strip()
+    if not codigo or not cliente:
+        raise HTTPException(400, "El codigo y el cliente son obligatorios")
+    estado = str(form.get("estado") or "").strip()
+    if not estado:
+        # en edicion, un estado vacio NO se resetea al primero: significa
+        # "dejar el que estaba" (None = no tocar en el UPDATE)
+        estado = None if edicion else db.ESTADOS_PROYECTO[0]
+    elif estado not in db.ESTADOS_PROYECTO:
+        estado = db.ESTADOS_PROYECTO[0]
+    montos = {}
+    for campo, etiqueta in (("tasa_ref", "tasa"), ("precio_venta", "precio de venta"),
+                            ("cobrado", "cobrado")):
+        bruto = str(form.get(campo) or "").strip()
+        valor = _num(bruto)
+        if bruto and valor is None:
+            raise HTTPException(400, f"El valor de {etiqueta} no es un numero valido")
+        if valor is not None and valor < 0:
+            raise HTTPException(400, f"El valor de {etiqueta} no puede ser negativo")
+        montos[campo] = valor
+    proyecto = str(form.get("proyecto") or "").strip()
+    return {"codigo": codigo, "cliente": cliente, "estado": estado,
+            "proyecto": (proyecto or None) if edicion else proyecto, **montos}
+
+
 @app.post("/inversiones")
 async def inversion_guardar(request: Request):
     requiere_modulo(request, "inversiones")
+    requiere_editar(request, "inversiones")
     form = await request.form()
     usuario = usuario_actual(request)
+    datos = _datos_inversion(form)
     with db.sesion() as conn:
         pid = db.guardar_proyecto_inversion(conn, {
-            "codigo": form.get("codigo"), "cliente": form.get("cliente"),
-            "estado": form.get("estado"), "proyecto": form.get("proyecto"),
-            "tasa_ref": _num(form.get("tasa_ref")),
-            "precio_venta": _num(form.get("precio_venta")),
-            "cobrado": _num(form.get("cobrado")),
+            **datos,
             "creado_por": usuario.usuario if usuario else "",
         })
         db.log_evento(conn, "info", f"Proyecto de inversión {form.get('codigo') or pid} creado",
@@ -1760,24 +1803,47 @@ def inversion_detalle(request: Request, pid: int):
 @app.post("/inversiones/{pid}/partidas")
 async def inversion_partida_guardar(request: Request, pid: int):
     requiere_modulo(request, "inversiones")
+    requiere_editar(request, "inversiones")
     form = await request.form()
     with db.sesion() as conn:
-        db.guardar_partida(conn, {
-            "proyecto_id": pid, "fecha": form.get("fecha"),
-            "rubro": form.get("rubro"), "descripcion": form.get("descripcion"),
-            "proveedor": form.get("proveedor"),
-            "cantidad": _num(form.get("cantidad")), "unidad": form.get("unidad"),
-            "costo_unitario": _num(form.get("costo_unitario")),
-            "moneda": form.get("moneda"), "tasa": _num(form.get("tasa")),
-        })
+        if not db.obtener_proyecto_inversion(conn, pid):
+            raise HTTPException(404, "Proyecto no encontrado")
+        cantidad = str(form.get("cantidad") or "").strip()
+        unitario = str(form.get("costo_unitario") or "").strip()
+        n_cantidad, n_unitario = _num(cantidad), _num(unitario)
+        if (cantidad and n_cantidad is None) or (unitario and n_unitario is None):
+            raise HTTPException(400, "Cantidad y costo deben ser numeros validos")
+        if (n_cantidad or 0) < 0 or (n_unitario or 0) < 0:
+            raise HTTPException(400, "Cantidad y costo no pueden ser negativos")
+        # sin tasa, se usa la del proyecto o la global (antes quedaba en 0 y
+        # una partida en RD$ se contaba como si fuera USD)
+        tasa = _num(form.get("tasa")) or _num(form.get("tasa_ref"))
+        if not tasa:
+            fila = db.obtener_proyecto_inversion(conn, pid) or {}
+            tasa = _num(fila.get("tasa_ref")) or db.tasa_referencia(conn)
+        try:
+            db.guardar_partida(conn, {
+                "proyecto_id": pid, "fecha": form.get("fecha"),
+                "rubro": form.get("rubro"), "descripcion": form.get("descripcion"),
+                "proveedor": form.get("proveedor"),
+                "cantidad": n_cantidad, "unidad": form.get("unidad"),
+                "costo_unitario": n_unitario,
+                "moneda": form.get("moneda"), "tasa": tasa,
+            })
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     return RedirectResponse(f"/inversiones/{pid}", status_code=303)
 
 
 @app.post("/inversiones/{pid}/partida/{partida_id}/eliminar")
 def inversion_partida_eliminar(request: Request, pid: int, partida_id: int):
     requiere_modulo(request, "inversiones")
+    requiere_editar(request, "inversiones")
     with db.sesion() as conn:
-        db.eliminar_partida(conn, partida_id)
+        # el `pid` de la URL se valida contra la partida: antes se podia borrar
+        # un costo de OTRO proyecto cambiando el id en la ruta
+        if not db.eliminar_partida(conn, partida_id, pid):
+            raise HTTPException(404, "Partida no encontrada")
     return RedirectResponse(f"/inversiones/{pid}", status_code=303)
 
 
@@ -1786,14 +1852,11 @@ async def inversion_editar_guardar(request: Request, pid: int):
     requiere_modulo(request, "inversiones")
     requiere_editar(request, "inversiones")
     form = await request.form()
+    datos = _datos_inversion(form, edicion=True)
     with db.sesion() as conn:
-        db.actualizar_proyecto_inversion(conn, pid, {
-            "codigo": form.get("codigo"), "cliente": form.get("cliente"),
-            "estado": form.get("estado"), "proyecto": form.get("proyecto"),
-            "tasa_ref": _num(form.get("tasa_ref")),
-            "precio_venta": _num(form.get("precio_venta")),
-            "cobrado": _num(form.get("cobrado")),
-        })
+        if not db.obtener_proyecto_inversion(conn, pid):
+            raise HTTPException(404, "Proyecto no encontrado")
+        db.actualizar_proyecto_inversion(conn, pid, datos)
         db.log_evento(conn, "info", f"Proyecto de inversión {pid} editado")
     return RedirectResponse(f"/inversiones/{pid}?mensaje=guardado", status_code=303)
 
@@ -1803,6 +1866,8 @@ def inversion_eliminar(request: Request, pid: int):
     requiere_modulo(request, "inversiones")
     requiere_editar(request, "inversiones")
     with db.sesion() as conn:
+        if not db.obtener_proyecto_inversion(conn, pid):
+            raise HTTPException(404, "Proyecto no encontrado")
         db.eliminar_proyecto_inversion(conn, pid)
     return RedirectResponse("/inversiones?mensaje=eliminado", status_code=303)
 
@@ -1810,12 +1875,17 @@ def inversion_eliminar(request: Request, pid: int):
 @app.post("/inversiones/config")
 async def inversion_config(request: Request):
     requiere_modulo(request, "inversiones")
+    requiere_editar(request, "inversiones")
     form = await request.form()
+    bruto = str(form.get("tasa_referencia") or "").strip()
+    tasa = _num(bruto)
+    if bruto and tasa is None:
+        raise HTTPException(400, "La tasa de referencia no es un numero valido")
+    if not tasa or tasa <= 0:
+        return RedirectResponse("/inversiones?mensaje=tasa_invalida", status_code=303)
     with db.sesion() as conn:
-        tasa = _num(form.get("tasa_referencia"))
-        if tasa and tasa > 0:
-            db.config_inversion_set(conn, "tasa_referencia", tasa)
-    return RedirectResponse("/inversiones", status_code=303)
+        db.config_inversion_set(conn, "tasa_referencia", tasa)
+    return RedirectResponse("/inversiones?mensaje=tasa", status_code=303)
 
 
 # --------------------------------------------------------- firmas y sellos
