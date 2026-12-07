@@ -73,13 +73,27 @@
   aside#sidebar{position:fixed;top:12px;left:12px;bottom:12px;width:var(--side-w);z-index:50;
     display:flex;flex-direction:column;background:var(--side-bg);border:1px solid var(--side-line);
     border-radius:22px;padding:16px 12px;overflow:hidden;transition:width .2s ease,transform .25s ease}
-  #sidebar .marca{display:flex;align-items:center;gap:12px;padding:4px 6px 16px;border-bottom:1px solid var(--side-line);margin-bottom:8px}
+  #sidebar .marca{display:flex;align-items:center;gap:12px;padding:4px 6px 16px;border-bottom:1px solid var(--side-line);margin-bottom:14px}
   #sidebar .logo{flex:0 0 42px;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;
     overflow:hidden;background:transparent;box-shadow:0 0 0 1px rgba(46,68,53,.12)}
   #sidebar .logo img{width:100%;height:100%;display:block;object-fit:contain}
   html[data-tema="oscuro"] #sidebar .logo{box-shadow:0 0 0 1px rgba(245,242,233,.18)}
   #sidebar .marca-txt{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden}
   #sidebar .marca-txt small{display:block;font-weight:400;font-size:11px;color:var(--muted)}
+  /* ---------- Buscador del menú ---------- */
+  #sidebar .buscar{position:relative;display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 12px;
+    margin:0 0 4px;border-radius:12px;background:var(--card2);border:1px solid var(--side-line);
+    color:var(--muted);transition:border-color .15s,box-shadow .15s}
+  #sidebar .buscar:focus-within{border-color:var(--accent);box-shadow:0 0 0 2px var(--focus)}
+  #sidebar .buscar i.bi{position:static;flex:0 0 16px;width:16px;font-size:15px;line-height:1;text-align:center;pointer-events:none}
+  #sidebar .buscar input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;
+    color:var(--txt);font:inherit;font-size:13.5px;padding:0;-webkit-appearance:none;appearance:none}
+  #sidebar .buscar input::placeholder{color:var(--ph);opacity:1}
+  #sidebar .buscar input::-webkit-search-cancel-button{display:none}
+  #sidebar .buscar kbd{flex:0 0 auto;font:inherit;font-size:11px;font-weight:600;line-height:1;padding:4px 7px;
+    border-radius:6px;background:var(--side-bg);border:1px solid var(--side-line);color:var(--muted)}
+  #sidebar .buscar:focus-within kbd{display:none}
+  #sidebar .sin-res{margin:18px 12px;font-size:12.5px;color:var(--muted);text-align:center}
   #sidebar nav{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 0;scrollbar-width:thin;
     scrollbar-color:var(--side-line) transparent}
   #sidebar nav::-webkit-scrollbar{width:6px}
@@ -88,11 +102,11 @@
   /* colapsado: la barra tapaba los iconos, se oculta (el scroll sigue funcionando) */
   body.side-min #sidebar nav{scrollbar-width:none;-ms-overflow-style:none}
   body.side-min #sidebar nav::-webkit-scrollbar{width:0;height:0;display:none}
-  #sidebar .grupo{font-size:10.5px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);
-    padding:14px 12px 6px;white-space:nowrap;overflow:hidden}
+  #sidebar .grupo{font-size:10px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);
+    padding:18px 12px 6px;white-space:nowrap;overflow:hidden;opacity:.85}
   #sidebar a.item,#sidebar button.item{position:relative;display:flex;align-items:center;gap:12px;
-    padding:10px 12px;margin:2px 0;border:0;background:none;width:100%;text-align:left;font:inherit;
-    justify-content:flex-start;border-radius:12px;color:var(--muted);text-decoration:none;font-size:14px;
+    padding:0 12px;min-height:42px;margin:2px 0;border:0;background:none;width:100%;text-align:left;font:inherit;
+    justify-content:flex-start;border-radius:10px;color:var(--muted);text-decoration:none;font-size:14px;
     white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}
   #sidebar a.item svg,#sidebar button.item svg{flex:0 0 20px;width:20px;height:20px;stroke:currentColor;
     fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -108,39 +122,58 @@
   #sidebar .submenu-btn[aria-expanded="true"] .chev{transform:rotate(180deg);opacity:.9}
   #sidebar .submenu-btn.tiene-activo{color:var(--txt);font-weight:600}
   #sidebar .submenu-btn.tiene-activo i.bi{color:var(--accent)}
-  #sidebar .submenu{display:grid;grid-template-rows:0fr;overflow:hidden;
-    transition:grid-template-rows .22s cubic-bezier(.22,1,.36,1)}
-  #sidebar .submenu.abierto{grid-template-rows:1fr}
-  #sidebar .submenu > *{min-height:0}
+  /* La apertura/cierre es instantánea a propósito: animar `max-height` o
+     `grid-template-rows` desde 0 en este sidebar se atasca y el submenú se
+     queda pegado en 0px al abrir (comprobado con y sin caché). Sin animación
+     funciona siempre; la transición solo aporta 0.2 s de estética. */
+  #sidebar .submenu{display:grid;grid-template-rows:0fr;overflow:hidden}
+  #sidebar .submenu.abierto,#sidebar .submenu.filtrando{grid-template-rows:1fr}
+  #sidebar .submenu .submenu-in{min-height:0;overflow:hidden}
   /* guía vertical que marca la jerarquía */
-  #sidebar .submenu .item.sub{margin-left:14px;padding-left:12px;font-size:13.5px;
+  #sidebar .submenu .item.sub{margin-left:14px;padding-left:12px;min-height:38px;font-size:13.5px;
     border-left:2px solid var(--side-line);border-radius:0 10px 10px 0}
   #sidebar .submenu .item.sub i.bi{font-size:16px;flex-basis:18px;width:18px}
-  #sidebar .submenu .item.sub.activo{border-left-color:var(--accent)}
+  #sidebar .submenu .item.sub.activo{border-left-color:var(--accent);background:var(--side-hi)}
   /* en miniatura los submenús se ocultan: no caben */
-  body.side-min #sidebar .submenu{display:none}
+  body.side-min #sidebar .submenu{grid-template-rows:0fr !important}
   body.side-min #sidebar .submenu-btn .chev{display:none}
   @media(prefers-reduced-motion:reduce){
     #sidebar .submenu{transition:none}
     #sidebar .submenu-btn .chev{transition:none}
+    #sidebar .buscar{transition:none}
   }
   body.side-min #sidebar a.item span,body.side-min #sidebar button.item span{display:none}
   #sidebar button.item[aria-busy="true"]{opacity:.6;cursor:progress}
   #sidebar a.item.activo{background:var(--side-hi);color:var(--txt);font-weight:600}
-  #sidebar a.item.activo::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:4px;border-radius:0 4px 4px 0;background:var(--accent)}
-  #sidebar a.item.activo svg{color:var(--accent)}
-  #sidebar a.item:focus-visible,#sidebar button:focus-visible,#menuBtn:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+  #sidebar a.item.activo svg,#sidebar a.item.activo i.bi{color:var(--accent)}
+  /* insignia numérica opcional (sin uso hasta que haya un dato real) */
+  #sidebar .badge-num{margin-left:auto;min-width:22px;height:22px;padding:0 7px;border-radius:7px;display:inline-grid;
+    place-items:center;font-size:11px;font-weight:600;background:var(--card2);color:var(--txt);border:1px solid var(--side-line)}
+  #sidebar .badge-num.nuevo{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  body.side-min #sidebar .badge-num{display:none}
+  #sidebar a.item:focus-visible,#sidebar button:focus-visible,#menuBtn:focus-visible{outline:3px solid var(--focus);outline-offset:-1px}
+  #sidebar .buscar input:focus-visible{outline:0}
   #sidebar .pie{border-top:1px solid var(--side-line);padding-top:12px;margin-top:8px;display:flex;flex-direction:column;gap:10px}
-  #sidebar .usuario{display:flex;align-items:center;gap:10px;padding:6px;border-radius:12px;background:var(--card2);overflow:hidden}
-  #sidebar .avatar{flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--accent)}
-  #sidebar .usuario-txt{font-size:13px;white-space:nowrap;overflow:hidden;line-height:1.25}
-  #sidebar .usuario-txt small{display:block;color:var(--muted);font-size:11px}
-  #sidebar button#colapsar{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:12px;
+  /* acciones del pie en una sola fila de iconos (texto solo en tooltip/móvil) */
+  #sidebar .pie-acc{display:flex;flex-direction:row;gap:6px}
+  #sidebar .pie-acc > a.item,#sidebar .pie-acc > button#tema,#sidebar .pie-acc > button#colapsar{flex:1 1 0;width:auto;min-width:0;justify-content:center;
+    gap:0;margin:0;padding:0;height:40px;min-height:40px;border:1px solid var(--side-line);border-radius:10px;
+    background:transparent;color:var(--muted)}
+  #sidebar .pie-acc > a.item:hover,#sidebar .pie-acc > button#tema:hover,#sidebar .pie-acc > button#colapsar:hover{background:var(--hover);color:var(--accent);
+    border-color:var(--accent);transform:none}
+  #sidebar .pie-acc > a.item span,#sidebar .pie-acc > button#tema span,#sidebar .pie-acc > button#colapsar span{display:none}
+  #sidebar .usuario{display:flex;align-items:center;gap:10px;padding:8px;border-radius:12px;background:var(--card2);
+    border:1px solid var(--side-line);overflow:hidden;min-width:0}
+  #sidebar .usuario-txt{min-width:0;text-overflow:ellipsis}
+  #sidebar .avatar{flex:0 0 36px;width:36px;height:36px;border-radius:10px;background:var(--side-hi);display:grid;place-items:center;font-size:12px;font-weight:700;color:var(--accent)}
+  #sidebar .usuario-txt{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;line-height:1.25}
+  #sidebar .usuario-txt small{display:block;color:var(--muted);font-size:11px;font-weight:400;overflow:hidden;text-overflow:ellipsis}
+  #sidebar button#colapsar{display:flex;align-items:center;gap:10px;width:100%;padding:0 12px;min-height:40px;border-radius:10px;
     border:1px solid var(--side-line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;min-height:0;white-space:nowrap}
   #sidebar button#colapsar:hover{color:var(--accent);border-color:var(--accent)}
   #sidebar button#colapsar svg{flex:0 0 18px;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
 
-  #sidebar button#tema{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:12px;
+  #sidebar button#tema{display:flex;align-items:center;gap:10px;width:100%;padding:0 12px;min-height:40px;border-radius:10px;
     border:1px solid var(--side-line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;min-height:0;white-space:nowrap}
   #sidebar button#tema:hover{color:var(--accent);border-color:var(--accent)}
   #sidebar button#tema svg{flex:0 0 18px;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -153,7 +186,12 @@
   /* ---------- Colapsado (rail) ---------- */
   body.side-min aside#sidebar{width:var(--side-w-min)}
   body.side-min #sidebar .marca-txt,body.side-min #sidebar .item span,body.side-min #sidebar .usuario-txt,body.side-min #sidebar #colapsar span{display:none}
-  body.side-min #sidebar .grupo{height:1px;padding:0;margin:12px 14px;background:var(--side-line);font-size:0}
+  body.side-min #sidebar .grupo{display:none}
+  body.side-min #sidebar .sec + .sec{margin-top:10px;padding-top:10px;border-top:1px solid var(--side-line)}
+  body.side-min #sidebar .buscar,body.side-min #sidebar .sin-res{display:none}
+  body.side-min #sidebar .usuario{padding:6px}
+  body.side-min #sidebar .pie-acc{flex-direction:column}
+  body.side-min #sidebar .pie-acc > a.item,body.side-min #sidebar .pie-acc > button#tema,body.side-min #sidebar .pie-acc > button#colapsar{flex:0 0 auto;width:100%;padding:0}
   body.side-min #sidebar .marca{justify-content:center;padding-left:0;padding-right:0}
   body.side-min #sidebar a.item,body.side-min #sidebar button#colapsar{justify-content:center;padding-left:0;padding-right:0}
   body.side-min #sidebar .usuario{justify-content:center}
@@ -197,6 +235,14 @@
     body.side-min aside#sidebar{width:min(280px,82vw)}
     body.side-min #sidebar .marca-txt,body.side-min #sidebar .item span,body.side-min #sidebar .usuario-txt,body.side-min #sidebar #colapsar span{display:inline}
     body.side-min #sidebar .usuario-txt{display:block}
+    body.side-min #sidebar .buscar{display:flex}
+    #sidebar .pie-acc{flex-direction:column}
+    #sidebar .pie-acc > a.item,#sidebar .pie-acc > button#tema,#sidebar .pie-acc > button#colapsar{flex:0 0 auto;width:100%;justify-content:flex-start;gap:10px;padding:0 12px}
+    #sidebar .pie-acc > a.item span,#sidebar .pie-acc > button#tema span,#sidebar .pie-acc > button#colapsar span{display:inline}
+    body.side-min #sidebar .grupo{display:block}
+    body.side-min #sidebar .submenu{display:grid}
+    body.side-min #sidebar .submenu-btn .chev{display:inline}
+    body.side-min #sidebar .sec + .sec{margin-top:0;padding-top:0;border-top:0}
     #sidebar button#colapsar{display:none}
     main#principal,body.side-min main#principal{margin-left:0;padding-top:64px}
     #menuBtn{display:inline-flex}
@@ -206,21 +252,18 @@
 
   /* ---------- Animaciones de navegacion (solo transform/opacity/color) ---------- */
   @keyframes pg-entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-  @keyframes barra-entra{from{transform:scaleY(0)}to{transform:scaleY(1)}}
   main#principal{animation:pg-entra .2s ease-out backwards;transition:margin-left .2s ease,opacity .13s ease-out,transform .13s ease-out}
   main#principal.saliendo{opacity:.55;transform:translateY(-4px)}
   #sidebar a.item{transition:background-color .15s ease,color .15s ease,transform .15s ease}
   #sidebar a.item:hover{transform:translateX(2px)}
   #sidebar a.item svg,#sidebar a.item i.bi{transition:transform .18s ease,color .15s ease}
   #sidebar a.item.activo svg,#sidebar a.item.activo i.bi{transform:scale(1.07)}
-  #sidebar a.item.activo::before{transform-origin:center;animation:barra-entra .22s ease-out backwards}
   html.tema-anim body,html.tema-anim body *{transition:background-color .18s ease,color .18s ease,border-color .18s ease}
   @media(prefers-reduced-motion:reduce){
     main#principal{animation:none;transition:none}
     main#principal.saliendo{opacity:1;transform:none}
     #sidebar a.item,#sidebar a.item svg,#sidebar a.item i.bi{transition:none}
     #sidebar a.item:hover,#sidebar a.item.activo svg,#sidebar a.item.activo i.bi{transform:none}
-    #sidebar a.item.activo::before{animation:none}
     html.tema-anim body,html.tema-anim body *{transition:none}
   }
 </style>
@@ -237,11 +280,18 @@
     <div class="logo"><img src="/static/logo-empresa.png" alt="Enpower Solar"></div>
     <div class="marca-txt">Enpower Solar<small>Panel de facturas</small></div>
   </div>
-  <nav>
+  <div class="buscar" role="search">
+    <i class="bi bi-search" aria-hidden="true"></i>
+    <input type="search" id="menuBuscar" placeholder="Buscar…" autocomplete="off" spellcheck="false"
+           aria-label="Buscar en el menú" aria-controls="sidebarNav">
+    <kbd aria-hidden="true">/</kbd>
+  </div>
+  <nav id="sidebarNav">
     {% set uu = request.state.usuario if request and request.state else None %}
     {% set oper = uu and uu.puede_operar %}
 
     {# ================= OPERACIÓN DIARIA ================= #}
+    <div class="sec">
     <div class="grupo">Operación</div>
     {% if uu and uu.ve('panel') %}
     <a class="item{% if activo == 'panel' %} activo{% endif %}" href="/" title="Panel"{% if activo == 'panel' %} aria-current="page"{% endif %}>
@@ -259,9 +309,11 @@
     <a class="item{% if activo == 'reenviar' %} activo{% endif %}" href="/reenviar" title="Reenviar facturas"{% if activo == 'reenviar' %} aria-current="page"{% endif %}>
       <i class="bi bi-send-check" aria-hidden="true"></i><span>Reenviar facturas</span></a>
     {% endif %}
+    </div>
 
     {# ================= SOLAR ================= #}
     {% if (uu and (uu.ve('monitoreo') or uu.ve('mapa'))) %}
+    <div class="sec">
     <div class="grupo">Solar</div>
     {% if uu.ve('monitoreo') %}
     <a class="item{% if activo == 'monitoreo' %} activo{% endif %}" href="/monitoreo" title="Monitoreo solar de las plantas"{% if activo == 'monitoreo' %} aria-current="page"{% endif %}>
@@ -271,11 +323,13 @@
     <a class="item{% if activo == 'mapa' %} activo{% endif %}" href="/mapa" title="Mapa de clientes"{% if activo == 'mapa' %} aria-current="page"{% endif %}>
       <i class="bi bi-geo-alt-fill" aria-hidden="true"></i><span>Mapa</span></a>
     {% endif %}
+    </div>
     {% endif %}
 
     {# ================= COMERCIAL: submenú colapsable ================= #}
     {% if uu and (uu.ve('cotizaciones') or uu.ve('solicitudes') or uu.ve('inversiones')) %}
     {% set com_activo = activo in ['cotizaciones','firmas','solicitudes','precios','suplidores','comparar','inversiones'] %}
+    <div class="sec">
     <div class="grupo">Comercial</div>
     <button class="item submenu-btn{% if com_activo %} tiene-activo{% endif %}" type="button"
             data-sub="comercial" aria-expanded="{{ 'true' if com_activo else 'false' }}"
@@ -283,7 +337,7 @@
       <i class="bi bi-briefcase-fill" aria-hidden="true"></i><span>Comercial</span>
       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
-    <div class="submenu{% if com_activo %} abierto{% endif %}" id="subComercial">
+    <div class="submenu{% if com_activo %} abierto{% endif %}" id="subComercial"><div class="submenu-in">
       {% if uu.ve('cotizaciones') %}
       <a class="item sub{% if activo == 'cotizaciones' %} activo{% endif %}" href="/cotizaciones" title="Cotizaciones"{% if activo == 'cotizaciones' %} aria-current="page"{% endif %}>
         <i class="bi bi-file-earmark-text-fill" aria-hidden="true"></i><span>Cotizaciones</span></a>
@@ -304,12 +358,14 @@
       <a class="item sub{% if activo == 'inversiones' %} activo{% endif %}" href="/inversiones" title="Inversión y ganancia por cliente"{% if activo == 'inversiones' %} aria-current="page"{% endif %}>
         <i class="bi bi-graph-up-arrow" aria-hidden="true"></i><span>Inversión y ganancia</span></a>
       {% endif %}
+    </div></div>
     </div>
     {% endif %}
 
     {# ================= ADMINISTRACIÓN: submenú colapsable ================= #}
     {% if uu and (uu.ve('telegram') or uu.es_admin) %}
     {% set adm_activo = activo in ['telegram','usuarios','eventos','papelera'] %}
+    <div class="sec">
     <div class="grupo">Administración</div>
     <button class="item submenu-btn{% if adm_activo %} tiene-activo{% endif %}" type="button"
             data-sub="admin" aria-expanded="{{ 'true' if adm_activo else 'false' }}"
@@ -317,7 +373,7 @@
       <i class="bi bi-sliders2" aria-hidden="true"></i><span>Administración</span>
       <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
     </button>
-    <div class="submenu{% if adm_activo %} abierto{% endif %}" id="subAdmin">
+    <div class="submenu{% if adm_activo %} abierto{% endif %}" id="subAdmin"><div class="submenu-in">
       {% if uu.ve('telegram') %}
       <a class="item sub{% if activo == 'telegram' %} activo{% endif %}" href="/telegram" title="Conexión Telegram"{% if activo == 'telegram' %} aria-current="page"{% endif %}>
         <i class="bi bi-telegram" aria-hidden="true"></i><span>Conexión Telegram</span></a>
@@ -330,11 +386,13 @@
       <a class="item sub{% if activo == 'papelera' %} activo{% endif %}" href="/papelera" title="Clientes eliminados (30 días)"{% if activo == 'papelera' %} aria-current="page"{% endif %}>
         <i class="bi bi-trash3" aria-hidden="true"></i><span>Papelera</span></a>
       {% endif %}
+    </div></div>
     </div>
     {% endif %}
 
     {# ================= ACCIONES RÁPIDAS ================= #}
     {% if oper %}
+    <div class="sec">
     <div class="grupo">Acciones rápidas</div>
     <a class="item" href="/export/excel" title="Descargar Excel">
       <i class="bi bi-file-earmark-excel" aria-hidden="true"></i><span>Descargar Excel</span></a>
@@ -345,7 +403,9 @@
     <button class="item" type="button" id="accHistorial"
             title="Guardar las últimas facturas de cada cliente y enviarlas">
       <i class="bi bi-clock-history" aria-hidden="true"></i><span>Guardar histórico</span></button>
+    </div>
     {% endif %}
+    <p class="sin-res" id="menuVacio" hidden role="status">Sin resultados</p>
   </nav>
   <div class="pie">
     {% set u = request.state.usuario if request and request.state else None %}
@@ -355,6 +415,7 @@
         <small>{% if u %}{{ etiqueta_rol(u.rol) }}{% endif %}</small>
       </div>
     </div>
+    <div class="pie-acc">
     {% if u %}
     <a class="item" href="/logout" title="Salir">
       <i class="bi bi-box-arrow-right" aria-hidden="true"></i><span>Salir</span>
@@ -367,6 +428,7 @@
     <button type="button" id="colapsar" aria-label="Colapsar menú" title="Colapsar menú">
       <i class="bi bi-chevron-double-left" aria-hidden="true"></i><span>Colapsar</span>
     </button>
+    </div>
   </div>
 </aside>
 
@@ -528,6 +590,50 @@ async function accionCorrer(btn){
         guardado[id] = abierto;
         try { localStorage.setItem(SUBKEY, JSON.stringify(guardado)); } catch(e){}
       });
+    });
+  })();
+
+  /* ---- buscador del menú: filtra en vivo; '/' enfoca, Escape limpia ---- */
+  (function(){
+    var inp = document.getElementById('menuBuscar'), vacio = document.getElementById('menuVacio');
+    if (!inp) return;
+    var secs = Array.prototype.slice.call(document.querySelectorAll('#sidebar nav .sec'));
+    function norm(t){ return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
+    function filtrar(){
+      var q = norm(inp.value), hay = false;
+      secs.forEach(function(sec){
+        var items = sec.querySelectorAll('a.item, button.item'), alguno = false;
+        var sub = sec.querySelector('.submenu'), padre = sec.querySelector('.submenu-btn');
+        var coincideSec = q && norm((sec.querySelector('.grupo')||{}).textContent).indexOf(q) !== -1;
+        items.forEach(function(it){
+          var ok = !q || coincideSec || norm(it.textContent + ' ' + (it.getAttribute('title')||'')).indexOf(q) !== -1;
+          it.hidden = !ok;
+          if (ok) alguno = true;
+        });
+        if (sub){
+          // con filtro activo el submenú se muestra abierto sin tocar el estado guardado
+          sub.classList.toggle('filtrando', !!q);
+          var hijosVis = sub.querySelectorAll('a.item:not([hidden])').length;
+          if (padre && hijosVis) padre.hidden = false;
+          if (hijosVis) alguno = true;
+        }
+        sec.hidden = !alguno;
+        if (alguno) hay = true;
+      });
+      if (vacio) vacio.hidden = !q || hay;
+    }
+    inp.addEventListener('input', filtrar);
+    document.addEventListener('keydown', function(e){
+      var t = e.target, tag = t && t.tagName;
+      var editando = t && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable);
+      if (e.key === '/' && !editando && !e.ctrlKey && !e.metaKey && !e.altKey){
+        if (document.body.classList.contains('side-min') && !movil()) return;
+        e.preventDefault();
+        if (movil()) abrir(true);
+        inp.focus(); inp.select();
+      } else if (e.key === 'Escape' && t === inp){
+        inp.value = ''; filtrar(); inp.blur();
+      }
     });
   })();
 
