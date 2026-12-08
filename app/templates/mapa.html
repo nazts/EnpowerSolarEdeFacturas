@@ -78,11 +78,6 @@
   .mp-chip.filtro:hover{border-color:var(--muted);color:var(--txt)}
   .mp-chip.filtro[aria-pressed="true"]{background:var(--card2);color:var(--txt);border-color:var(--muted)}
   .mp-chip.filtro[aria-pressed="false"]{opacity:.6;text-decoration:line-through}
-  .mk-libre{z-index:1}
-  .mk-libre button{opacity:.72;transition:opacity .15s,transform .15s}
-  .mk-libre button:hover,.mk-libre button:focus-visible{opacity:1;transform:scale(1.18) translateY(-2px)}
-  .mk-libre .tip{border-style:dashed;border-color:var(--line)}
-  .mk-libre .tip small{display:block;font-size:10.5px;color:var(--muted);font-weight:500;margin-top:2px}
   /* ficha de la planta libre */
   #ficha .fh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
   #ficha .fh b{font-size:15px;color:var(--txt)}
@@ -265,11 +260,6 @@
       </div>
       <span class="mp-chip" id="chipUbic">{{ con_ubicacion|length }} ubicados</span>
       <span class="mp-chip n" id="chipTotal">{{ clientes|length }} clientes</span>
-      <button type="button" class="mp-chip filtro" id="filtroLibres"
-              aria-pressed="true" title="Mostrar u ocultar las plantas de Noor que aún no tienen contrato">
-        <i class="bi bi-plus-square-dotted" aria-hidden="true"></i>
-        Sin vincular <b id="filtroLibresN">0</b>
-      </button>
       <span class="mp-chip n" id="chipKw"></span>
     </div>
   </div>
@@ -327,8 +317,6 @@
   var TS = 256, MAXZ = 20, TILE_MAXZ = 18, MINZ = 3;
   function zTile(z){ return Math.min(z, TILE_MAXZ); }
   var clientes = [];
-  var plantasLibres = [];   // plantas de Noor aún sin contrato vinculado
-  var verLibres = true;     // filtro: mostrar u ocultar las no vinculadas
   try{ clientes = JSON.parse(document.getElementById('datos-mapa').textContent) || []; }catch(e){}
   var el = document.getElementById('mapa'), capa = document.createElement('div');
   capa.id = 'capaMarcas'; el.appendChild(capa);
@@ -521,74 +509,6 @@
     });
   }
 
-  /* ---------- marcadores de plantas sin vincular ---------- */
-  function creaMarcasLibres(){
-    if(!verLibres) return;                 // filtro apagado: no se dibujan
-    (plantasLibres || []).forEach(function(p){
-      if (num(p.latitud) == null || num(p.longitud) == null) return;
-      var llave = 'planta-' + p.id;
-      if (marks[llave]) return;             // ya dibujada
-      var d = document.createElement('div');
-      d.className = 'mk mk-libre';
-      var etiqueta = esc(p.nombre) + ', sin vincular';
-      d.innerHTML = '<span class="tip">' + esc(p.nombre) +
-        '<small>Sin vincular · planta Noor</small></span>' +
-        '<button type="button" aria-label="' + etiqueta + '" data-libre="' + esc(p.id) + '">' + PIN_LIBRE + '</button>';
-      var btn = d.querySelector('button');
-      btn.addEventListener('click', function(ev){
-        ev.stopPropagation();
-        seleccionarLibre(p);
-      });
-      capa.appendChild(d);
-      marks[llave] = {el: d, lat: num(p.latitud), lon: num(p.longitud)};
-    });
-  }
-
-  /* al pulsar una planta libre se muestra una ficha con sus datos y un atajo
-     para ir a Monitoreo y vincularla */
-  function seleccionarLibre(p){
-    // al elegir una planta libre se quita la seleccion de los clientes
-    sel = null;
-    for(var k in marks) marks[k].el.classList.toggle('sel', false);
-    marks['planta-' + p.id] && marks['planta-' + p.id].el.classList.add('sel');
-    if(num(p.latitud) !== null){ centrar(num(p.latitud), num(p.longitud), Math.max(st.z, 15)); }
-
-    var h = '<div class="fc fc--libre">' +
-      '<div class="fc-cab">' +
-        '<svg class="sol" viewBox="0 0 104 104" aria-hidden="true">' +
-          '<circle cx="52" cy="52" r="26" fill="none" stroke="var(--muted)" stroke-width="2.5" stroke-dasharray="7 6"/>' +
-          '<circle cx="52" cy="52" r="13" fill="var(--muted)" opacity=".55"/></svg>' +
-        '<span class="fc-tipo"><i class="bi bi-exclamation-circle"></i> Sin vincular</span>' +
-        '<h3 class="fc-nombre">' + esc(p.nombre || ('Planta ' + p.id)) + '</h3>' +
-        '<div class="fc-sub">' +
-          '<span>Noor <b>#' + esc(p.id) + '</b></span>' +
-          (p.instalacion ? '<span>Instalada <b>' + esc(p.instalacion) + '</b></span>' : '') +
-        '</div>' +
-      '</div>' +
-      '<div class="fc-aviso">' +
-        '<b>Esta planta no tiene contrato</b>' +
-        'Reporta datos a Noor, pero no está asociada a ningún cliente. ' +
-        'Vincúlala para ver su monitoreo desde la ficha del contrato.' +
-      '</div>' +
-      '<div class="fc-sec"><h4><i class="bi bi-geo-alt"></i> Ubicación</h4><dl class="fc-dl">' +
-        '<dt>Dirección</dt><dd>' + dato(p.direccion) + '</dd>' +
-        '<dt>Coordenadas</dt><dd>' + (num(p.latitud) === null ? '—' :
-            esc(num(p.latitud).toFixed(5)) + ', ' + esc(num(p.longitud).toFixed(5))) + '</dd>' +
-      '</dl></div>' +
-      '<div class="fc-sec"><h4><i class="bi bi-info-circle"></i> Qué falta</h4><dl class="fc-dl">' +
-        '<dt>Contrato</dt><dd style="color:var(--warn)">Sin asignar</dd>' +
-        '<dt>Cliente</dt><dd style="color:var(--muted)">—</dd>' +
-      '</dl></div>' +
-      '<div class="fc-acc">' +
-        '<a class="fc-btn pri" href="/monitoreo?planta=' + encodeURIComponent(p.id) + '">' +
-          '<i class="bi bi-link-45deg"></i> Ir a Monitoreo para vincular</a>' +
-        '<a class="fc-btn" target="_blank" rel="noopener" href="https://www.google.com/maps?q=' +
-          num(p.latitud) + ',' + num(p.longitud) + '"><i class="bi bi-geo-alt"></i> Abrir en Maps</a>' +
-      '</div></div>';
-    var panel = document.getElementById('ficha');
-    if (panel) panel.innerHTML = h;
-  }
-
   /* ---------- lista + ficha ---------- */
   var ICO_PIN = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
   var ICO_X = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><path d="M9 7l6 6M15 7l-6 6"/></svg>';
@@ -752,7 +672,7 @@
   }
   function limpiaMarcas(){ for(var k in marks){ capa.removeChild(marks[k].el); delete marks[k]; } }
   function iniciar(){
-    resumen(); creaMarcas(); lista(); fichaVacia(); aplicarFiltroLibres();
+    resumen(); creaMarcas(); lista(); fichaVacia();
     var nic = new URLSearchParams(location.search).get('nic');
     var c = nic && clientes.filter(function(x){ return String(x.nic) === nic; })[0];
     if(c && tieneUbic(c)){ centrar(num(c.latitud), num(c.longitud), 16); abrir(nic, false); }
@@ -767,17 +687,6 @@
     yaIniciado = true;
     iniciar();
   }
-  // filtro de plantas sin vincular (los contratos con cliente no se tocan)
-  try { verLibres = localStorage.getItem('mapa-ver-libres') !== '0'; } catch(e){}
-  var btnFiltro = document.getElementById('filtroLibres');
-  if(btnFiltro){
-    btnFiltro.addEventListener('click', function(){
-      verLibres = !verLibres;
-      try { localStorage.setItem('mapa-ver-libres', verLibres ? '1' : '0'); } catch(e){}
-      aplicarFiltroLibres();
-    });
-  }
-
   /* ---- barra de progreso de la carga ---- */
   var cargaUI = (function(){
     var box = document.getElementById('mapaCarga');
@@ -801,36 +710,18 @@
     return {pintar: pintar, terminar: terminar};
   })();
 
-  /* Carga en DOS pasos, en este orden:
-     1) MIS CLIENTES primero (`solo=clientes`): son los contratos hechos a mano
-        y se pintan en cuanto llegan (~0.2 s con el pool caliente).
-     2) Después las plantas de Noor, que es la llamada lenta.
-     Todo, incluido el dibujo del mapa base, ocurre dentro de `datosListos()`
-     para que los pines propios aparezcan ANTES que los de Noor. */
-  cargaUI.pintar(12, 'Conectando…');
+  /* El mapa pinta ÚNICAMENTE los clientes con contrato. Noor no aporta pines:
+     solo sirve para vincular una planta a un cliente en su ficha. Las plantas
+     que aun no se han sincronizado no aparecen hasta que se vinculen. */
+  cargaUI.pintar(15, 'Conectando…');
   fetch('/api/mapa?solo=clientes', {cache: 'no-store'})
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(d){
       if(d && Array.isArray(d.clientes)){ clientes = d.clientes; }
-      cargaUI.pintar(45, 'Dibujando tus clientes…');
+      cargaUI.pintar(60, 'Dibujando tus clientes…');
       datosListos();                 // aquí se pintan SOLO los contratos
-      cargaUI.pintar(60, 'Cargando plantas de Noor…');
     })
     .catch(function(){ datosListos(); })
-    .then(function(){
-      return fetch('/api/mapa', {cache: 'no-store'})
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(d){
-          cargaUI.pintar(85, 'Añadiendo plantas de Noor…');
-          if(!d || !Array.isArray(d.plantas_libres)) return;
-          var libres = d.plantas_libres;
-          if(JSON.stringify(libres) === JSON.stringify(plantasLibres)) return;
-          plantasLibres = libres;
-          aplicarFiltroLibres();
-          lista();
-        })
-        .catch(function(){});
-    })
     .then(function(){ cargaUI.terminar(); });
   botonesEstilo = Array.prototype.slice.call(document.querySelectorAll('.mp-vistas button'));
   botonesEstilo.forEach(function(b){

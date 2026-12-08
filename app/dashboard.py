@@ -959,87 +959,11 @@ def _mapa_cuerpo(request: Request) -> JSONResponse:
     except Exception:  # noqa: BLE001 - el monitoreo nunca debe tumbar el mapa
         pass
 
-    # --- Plantas de Noor que AÚN NO están vinculadas a un contrato ---
-    # El mapa solo mostraba clientes ya vinculados. Las instalaciones que
-    # reportan a Noor pero no tienen contrato en la base quedaban invisibles.
-    # Se devuelven aparte (`plantas_libres`) para pintarlas con otro icono y
-    # que al vincularlas pasen al icono normal.
-    plantas_libres: list[dict] = []
-    try:
-        from . import cache_noor, noor
-        lista = cache_noor.get("plantas", 1800)
-        if lista is None:
-            lista = noor.lista_plantas()
-            cache_noor.set("plantas", lista)
-        # Una planta vinculada NUNCA sale como libre. El set sale de `clientes`
-        # (que ya trae todos los contratos activos), sin consultas extra: la
-        # version anterior abria otra conexion y el endpoint tardaba ~23 s.
-        vinculadas = {c.get("noor_plant_id") for c in clientes if c.get("noor_plant_id")}
-        for p in (lista or []):
-            pid = p.get("id")
-            if not pid or pid in vinculadas:
-                continue
-            lat, lon = _num(p.get("latitude")), _num(p.get("longitude"))
-            if lat is None or lon is None:
-                continue          # sin coordenadas no se puede ubicar
-            plantas_libres.append({
-                "id": pid,
-                "serial": p.get("serialNumber") or p.get("deviceSn") or "",
-                "nombre": p.get("plantName") or f"Planta {pid}",
-                "latitud": lat,
-                "longitud": lon,
-                "direccion": p.get("address") or "",
-                "instalacion": p.get("installationData") or "",
-                "capacidad": _num(p.get("capacity") or p.get("installedCapacity")
-                                  or p.get("systemCapacity")),
-            })
-    except Exception:  # noqa: BLE001
-        plantas_libres = []
-
-    # Respaldo: si Noor no respondio, se usan las ubicaciones ya guardadas en
-    # la base (importadas en una pasada anterior). Asi el mapa no se queda
-    # vacio cuando la API de Noor falla.
-    if not plantas_libres:
-        try:
-            with db.conectar() as cx:
-                filas = cx.execute(
-                    """SELECT plant_id AS id, alias AS nombre, latitud, longitud,
-                              direccion
-                       FROM plantas_noor
-                       WHERE vinculado = 0
-                         AND nic IS NULL
-                         AND latitud IS NOT NULL AND longitud IS NOT NULL""").fetchall()
-            plantas_libres = [{"id": f["id"], "nombre": f["nombre"] or f"Planta {f['id']}",
-                               "latitud": f["latitud"], "longitud": f["longitud"],
-                               "direccion": f["direccion"] or ""} for f in filas]
-        except Exception:  # noqa: BLE001
-            pass
-
-    # Guardar las libres en la base para tener su ubicacion aunque Noor no
-    # responda. Se hace en segundo plano (best-effort): si falla, el mapa
-    # sigue mostrando lo que trajo la API.
-    # Guardado perezoso: solo si la lista cambio respecto a la ultima pasada.
-    # Antes se hacia en CADA carga y era otro punto que encarecia el endpoint.
-    global _LIBRES_FIRMA
-    firma = hash(tuple(sorted((p.get("id"), round(p.get("latitud"), 5),
-                               round(p.get("longitud"), 5)) for p in plantas_libres)))
-    if plantas_libres and firma != _LIBRES_FIRMA:
-        try:
-            with db.conectar() as cx:
-                db.guardar_plantas_libres(cx, plantas_libres)
-            _LIBRES_FIRMA = firma
-        except Exception:  # noqa: BLE001
-            pass
-
-    # `solo=clientes` devuelve unicamente los contratos: el mapa pinta los pines
-    # de cliente al instante y pide las plantas de Noor en una segunda llamada,
-    # que es la que tarda (lista remota de Noor).
-    if request.query_params.get("solo") == "clientes":
-        _MAPA_CACHE.update({"t": ahora_ts, "datos": {"clientes": clientes}})
-        return JSONResponse({"clientes": clientes, "plantas_libres": []})
-
-    _MAPA_CACHE.update({"t": time.time(), "datos": {"clientes": clientes}})
-    return JSONResponse({"clientes": clientes, "plantas_libres": plantas_libres})
+    # El mapa SOLO muestra los clientes con contrato. Las plantas de Noor sin
+    # vincular no se pintan: apareceran cuando se sincronicen y se asocien a un
+    # contrato. Noor solo se usa para vincular una planta a un cliente.
+    _MAPA_CACHE.update({"t": ahora_ts, "datos": {"clientes": clientes}})
+    return JSONResponse({"clientes": clientes, "plantas_libres": []})
 
 
 @app.post("/api/geocodificar")
