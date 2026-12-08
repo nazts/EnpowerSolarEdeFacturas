@@ -184,6 +184,26 @@ CREATE TABLE IF NOT EXISTS plantas_noor (
 CREATE INDEX IF NOT EXISTS idx_plantas_noor_nic ON plantas_noor(nic);
 CREATE INDEX IF NOT EXISTS idx_plantas_noor_plant ON plantas_noor(plant_id);
 
+-- Sites del portal Livoltek. Espejo de `powerstation/findAllNew`: se refresca
+-- al abrir el modulo y sirve para vincular un site a un contrato.
+CREATE TABLE IF NOT EXISTS plantas_livoltek (
+    site_id       INTEGER PRIMARY KEY,
+    nombre        TEXT NOT NULL DEFAULT '',
+    codigo        TEXT NOT NULL DEFAULT '',   -- codeName interno del portal
+    direccion     TEXT NOT NULL DEFAULT '',
+    capacidad_kwp REAL,
+    bateria_kwh   REAL,
+    sistema       TEXT NOT NULL DEFAULT '',   -- 'Residential solar only', ...
+    estado        INTEGER,
+    cliente       TEXT NOT NULL DEFAULT '',
+    activo        INTEGER NOT NULL DEFAULT 1,
+    sincronizado  TEXT,
+    created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_plantas_livoltek_nombre ON plantas_livoltek(nombre);
+
 CREATE TABLE IF NOT EXISTS historial_potencia (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     serial_number    TEXT NOT NULL,
@@ -358,6 +378,8 @@ COLUMNAS_NUEVAS = {
     "titular_pago": "TEXT NOT NULL DEFAULT ''",
     # vinculo con la planta de monitoreo Noor/Weco (null = sin vincular)
     "noor_plant_id": "INTEGER",
+    # vinculo con el site del portal Livoltek (null = sin vincular)
+    "livoltek_site_id": "INTEGER",
 }
 
 
@@ -390,6 +412,26 @@ def migrar(conn: sqlite3.Connection) -> None:
                        direccion     TEXT NOT NULL DEFAULT '',
                        vinculado     INTEGER NOT NULL DEFAULT 0,
                        created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                   )""")
+        except Exception:  # noqa: BLE001
+            pass
+        # sites del portal Livoltek (espejo de powerstation/findAllNew)
+        try:
+            conn.execute(
+                """CREATE TABLE IF NOT EXISTS plantas_livoltek (
+                       site_id       INTEGER PRIMARY KEY,
+                       nombre        TEXT NOT NULL DEFAULT '',
+                       codigo        TEXT NOT NULL DEFAULT '',
+                       direccion     TEXT NOT NULL DEFAULT '',
+                       capacidad_kwp DOUBLE PRECISION,
+                       bateria_kwh   DOUBLE PRECISION,
+                       sistema       TEXT NOT NULL DEFAULT '',
+                       estado        INTEGER,
+                       cliente       TEXT NOT NULL DEFAULT '',
+                       activo        INTEGER NOT NULL DEFAULT 1,
+                       sincronizado  TEXT,
+                       created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                       updated_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                    )""")
         except Exception:  # noqa: BLE001
             pass
@@ -651,6 +693,91 @@ CAMPOS_EDITABLES = ("razon_social", "alias", "asesor", "dia_corte", "activo", "n
                     "proveedor", "direccion", "telefono", "latitud", "longitud",
                     "paneles", "potencia_paneles", "inversores", "bateria",
                     "capacidad_bateria", "fecha_instalacion")
+
+
+def _a_float(valor) -> float | None:
+    """Convierte a float tolerando None, '' y textos con unidades."""
+    if valor is None:
+        return None
+    try:
+        return float(valor)
+    except (TypeError, ValueError):
+        return None
+
+
+def guardar_plantas_livoltek(conn, sites: list[dict]) -> int:
+    """Refresca la tabla `plantas_livoltek` con los sites del portal.
+
+    `sites` viene de livoltek.lista_sites(). Devuelve cuantas se guardaron.
+    No borra las que ya no vengan: solo marca `activo=0`, para no perder el
+    vinculo con un contrato si el site desaparece un dia.
+    """
+    if not sites:
+        return 0
+    vistos = []
+    for s in sites:
+        try:
+            sid = int(s.get("id"))
+        except (TypeError, ValueError):
+            continue
+        vistos.append(sid)
+        conn.execute(
+            """INSERT INTO plantas_livoltek
+                   (site_id, nombre, codigo, direccion, capacidad_kwp,
+                    bateria_kwh, sistema, estado, cliente, activo, sincronizado,
+                    updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+               ON CONFLICT(site_id) DO UPDATE SET
+                   nombre=excluded.nombre,
+                   codigo=excluded.codigo,
+                   direccion=excluded.direccion,
+                   capacidad_kwp=excluded.capacidad_kwp,
+                   bateria_kwh=excluded.bateria_kwh,
+                   sistema=excluded.sistema,
+                   estado=excluded.estado,
+                   cliente=excluded.cliente,
+                   activo=1,
+                   sincronizado=CURRENT_TIMESTAMP,
+                   updated_at=CURRENT_TIMESTAMP""",
+            (sid,
+             str(s.get("name") or ""),
+             str(s.get("codeName") or ""),
+             str(s.get("adress") or ""),
+             _a_float(s.get("pvCapacity")),
+             _a_float(s.get("batteryCapacity")),
+             str(s.get("systemTypeName") or ""),
+             s.get("status"),
+             str(s.get("customerName") or "")))
+    # los que ya no aparecen en el portal se marcan inactivos
+    if vistos:
+        marcas = ",".join("?" * len(vistos))
+        conn.execute(
+            f"UPDATE plantas_livoltek SET activo=0 WHERE site_id NOT IN ({marcas})",
+            tuple(vistos))
+    return len(vistos)
+
+
+def plantas_livoltek(conn) -> list[dict]:
+    """Sites guardados, con el NIC del contrato al que estan vinculados."""
+    filas = conn.execute(
+        """SELECT pl.*, c.nic AS contrato_nic
+             FROM plantas_livoltek pl
+             LEFT JOIN contratos c ON c.livoltek_site_id = pl.site_id
+            ORDER BY pl.activo DESC, pl.nombre"""
+    ).fetchall()
+    return [dict(r) for r in filas]
+
+
+def vincular_livoltek(conn, site_id: int, contrato_nic: str | None) -> None:
+    """Enlaza un site de Livoltek a un contrato (uno a uno).
+
+    Con `contrato_nic` en None se desvincula.
+    """
+    conn.execute("UPDATE contratos SET livoltek_site_id = NULL WHERE livoltek_site_id = ?",
+                 (int(site_id),))
+    if contrato_nic:
+        conn.execute("UPDATE contratos SET livoltek_site_id = ? WHERE nic = ?",
+                     (int(site_id), contrato_nic))
 
 
 def guardar_plantas_libres(conn, plantas: list[dict]) -> int:

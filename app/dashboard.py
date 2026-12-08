@@ -1028,6 +1028,80 @@ def _mapa_cuerpo(request: Request) -> JSONResponse:
     return JSONResponse({"clientes": clientes, "plantas_libres": []})
 
 
+# ------------------------------------------------------------- Livoltek
+@app.post("/api/livoltek/sincronizar")
+def api_livoltek_sincronizar(request: Request) -> JSONResponse:
+    """Trae los sites del portal Livoltek y refresca la tabla local."""
+    requiere_modulo(request, "monitoreo")
+    from . import livoltek
+    try:
+        sites = livoltek.lista_sites()
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": f"Portal Livoltek: {exc}"},
+                            status_code=502)
+    if not sites:
+        return JSONResponse({"ok": False, "error": "El portal no devolvió plantas"},
+                            status_code=502)
+    with db.sesion() as conn:
+        n = db.guardar_plantas_livoltek(conn, sites)
+    return JSONResponse({"ok": True, "sites": n})
+
+
+@app.get("/api/livoltek/plantas")
+def api_livoltek_plantas(request: Request) -> JSONResponse:
+    """Plantas Livoltek guardadas, con el contrato al que están vinculadas."""
+    requiere_modulo(request, "monitoreo")
+    with db.sesion() as conn:
+        filas = db.plantas_livoltek(conn)
+    return JSONResponse({"plantas": filas})
+
+
+@app.post("/api/livoltek/vincular")
+async def api_livoltek_vincular(request: Request) -> JSONResponse:
+    """Vincula (o desvincula) un site de Livoltek a un contrato."""
+    requiere_modulo(request, "monitoreo")
+    requiere_editar(request, "monitoreo")
+    try:
+        cuerpo = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+    site_id = cuerpo.get("site_id")
+    contrato_nic = cuerpo.get("contrato_nic") or None
+    if not isinstance(site_id, int) or isinstance(site_id, bool):
+        return JSONResponse({"ok": False, "error": "site_id inválido"}, status_code=400)
+    if contrato_nic is not None and not isinstance(contrato_nic, str):
+        return JSONResponse({"ok": False, "error": "contrato_nic inválido"},
+                            status_code=400)
+    with db.sesion() as conn:
+        if conn.execute("SELECT 1 FROM plantas_livoltek WHERE site_id = ?",
+                        (site_id,)).fetchone() is None:
+            return JSONResponse({"ok": False, "error": "Planta no encontrada"},
+                                status_code=404)
+        if contrato_nic:
+            if conn.execute("SELECT 1 FROM contratos WHERE nic = ? AND estado = 'agregado'",
+                            (contrato_nic,)).fetchone() is None:
+                return JSONResponse({"ok": False, "error": "Contrato no encontrado"},
+                                    status_code=404)
+        db.vincular_livoltek(conn, site_id, contrato_nic)
+    return JSONResponse({"ok": True})
+
+
+@app.get("/api/livoltek/planta/{site_id}")
+def api_livoltek_planta(request: Request, site_id: int) -> JSONResponse:
+    """Datos en vivo de una planta: flujo, inversores y serie de hoy."""
+    requiere_modulo(request, "monitoreo")
+    from . import livoltek
+    dia = request.query_params.get("dia") or None
+    try:
+        flujo = livoltek.flujo_energia(site_id)
+        inversores = livoltek.inversores(site_id)
+        series = livoltek.serie(site_id, ["PV Power", "Load Power", "Grid Power"], dia)
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=502)
+    return JSONResponse({"ok": True, "flujo": flujo, "inversores": inversores,
+                         "series": series})
+
+
 @app.post("/api/geocodificar")
 def api_geocodificar(direccion: str = Form(...),
                      contexto: str = Form(default="Santiago, República Dominicana")) -> JSONResponse:

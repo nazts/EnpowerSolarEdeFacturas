@@ -16,8 +16,13 @@ Endpoints mapeados:
 - POST /ctrller-manager/homePage/alarmStatistic  {startTime,endTime(ms)}
 - POST /ctrller-manager/powerstation/stationStateNum?isUseChangeUnit=true
 - POST /ctrller-manager/powerstation/stationStateEnergy?isUseChangeUnit=true
-- POST /ctrller-manager/hems/station/detail        -> detalle de un site
-- POST /ctrller-manager/hems/station/powerFlow     -> flujo de energía
+- POST /ctrller-manager/powerstation/queryPowerFlow/<id>  -> flujo en vivo (PV/red/bat)
+- POST /ctrller-manager/powerstation/sitePieGraph  -> reparto de energía del día
+- POST /ctrller-manager/sample/sampleByKeyCommon   -> SERIE de 288 puntos (5 min)
+- POST /ctrller-manager/powerstation/inverterSelect -> inversores del site
+NOTA: `hems/station/detail` y `hems/station/powerFlow` devuelven 500
+(operate.failure) — no existen en esta version del portal. Se conservan
+solo como referencia historica.
 - POST /ctrller-manager/alarm/findAllFilter        -> alarmas
 - POST /ctrller-manager/powerstation/reportForm    -> reporte descargable
 """
@@ -132,22 +137,68 @@ def resumen_home() -> dict:
     return salida
 
 
-def detalle_site(site_id: int | str) -> dict:
-    """Detalle de un site (flujo de energía + estado de la instalación).
-
-    `site_id` es el `id` que viene en lista_sites(). El body exacto de
-    `hems/station/detail` está por confirmar; se envía {id: site_id}.
-    """
-    d = _post("/ctrller-manager/hems/station/detail", {"id": int(site_id)})
-    data = _data(d)
-    return data if isinstance(data, dict) else {}
-
-
 def flujo_energia(site_id: int | str) -> dict:
-    """Flujo de energía en vivo de un site (PV/carga/red/batería)."""
-    d = _post("/ctrller-manager/hems/station/powerFlow", {"id": int(site_id)})
+    """Flujo de energía EN VIVO de un site.
+
+    El id va en la URL, no en el body. Devuelve potencia en kW:
+    pvPower, gridActivePower (negativo = exportando), loadPower,
+    batteryPower, batterySOC, y updateTime.
+    """
+    d = _post(f"/ctrller-manager/powerstation/queryPowerFlow/{int(site_id)}", {})
     data = _data(d)
     return data if isinstance(data, dict) else {}
+
+
+def reparto_dia(site_id: int | str, dia: str | None = None) -> dict:
+    """Reparto de energía del día (de dónde salió y a dónde fue, en kWh).
+
+    `dia` en formato 'YYYY-MM-DD'; por defecto hoy.
+    """
+    dia = dia or time.strftime("%Y-%m-%d")
+    d = _post("/ctrller-manager/powerstation/sitePieGraph", {
+        "id": int(site_id),
+        "startTime": f"{dia} 00:00:00",
+        "endTime": f"{dia} 23:59:59",
+        "timeType": 1,
+        "objectType": 1,
+    })
+    data = _data(d)
+    return data if isinstance(data, dict) else {}
+
+
+def serie(site_id: int | str, claves: list[str] | None = None,
+          dia: str | None = None) -> dict[str, list[dict]]:
+    """Serie temporal de un site, en puntos de 5 minutos (288 al día).
+
+    A diferencia de Noor, Livoltek SÍ entrega la curva real. Devuelve
+    {clave: [{datetime, value}, ...]}. Claves habituales: 'PV Power',
+    'Load Power', 'Grid Power', 'Battery Power'.
+    """
+    dia = dia or time.strftime("%Y-%m-%d")
+    claves = claves or ["PV Power"]
+    d = _post("/ctrller-manager/sample/sampleByKeyCommon", {
+        "id": int(site_id),
+        "startTime": f"{dia} 00:00:00",
+        "endTime": f"{dia} 23:59:59",
+        "timeType": 0,
+        "objectType": 1,
+        "keys": claves,
+    })
+    data = _data(d) or []
+    salida: dict[str, list[dict]] = {}
+    for bloque in data if isinstance(data, list) else []:
+        k = bloque.get("key")
+        if k:
+            salida[k] = bloque.get("value") or []
+    return salida
+
+
+def inversores(site_id: int | str) -> list[dict]:
+    """Inversores (y baterías) instalados en un site."""
+    d = _post("/ctrller-manager/powerstation/inverterSelect",
+              {"id": int(site_id), "seriesGroup": None})
+    data = _data(d)
+    return data if isinstance(data, list) else []
 
 
 def alarmas(site_id: int | str | None = None, page_index: int = 1,
