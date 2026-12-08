@@ -1515,9 +1515,15 @@
   $('#mnVincularOk').addEventListener('click', function(){
     var nic = $('#mnContratoSel').value;
     if (!nic){ toast('Seleccione un contrato'); return; }
-    fetch('/api/monitoreo/vincular', {
+    // Livoltek y Noor son portales distintos: cada uno tiene su endpoint
+    var esLv = String(plantaActual).indexOf('lv') === 0;
+    var url = esLv ? '/api/livoltek/vincular' : '/api/monitoreo/vincular';
+    var cuerpo = esLv
+      ? { site_id: Number(String(plantaActual).slice(2)), contrato_nic: nic }
+      : { noor_plant_id: Number(plantaActual), contrato_nic: nic };
+    fetch(url, {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ noor_plant_id: plantaActual, contrato_nic: nic })
+      body: JSON.stringify(cuerpo)
     }).then(function(r){ return r.json(); }).then(function(d){
       if (d.ok){ toast('Planta vinculada al contrato'); $('#mnVincular').hidden = true; fetchDetalle(true); }
       else toast(d.error || 'No se pudo vincular');

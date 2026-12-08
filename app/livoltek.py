@@ -193,6 +193,30 @@ def serie(site_id: int | str, claves: list[str] | None = None,
     return salida
 
 
+def serie_rango(site_id: int | str, claves: list[str], inicio: str, fin: str,
+                time_type: int = 0) -> dict[str, list[dict]]:
+    """Serie de un site entre dos instantes ('YYYY-MM-DD HH:MM:SS').
+
+    `time_type`: 0 = puntos de 5 min del día, 1 = días, 2 = meses, 3 = años.
+    Devuelve {clave: [{datetime, value}, ...]}.
+    """
+    d = _post("/ctrller-manager/sample/sampleByKeyCommon", {
+        "id": int(site_id),
+        "startTime": inicio,
+        "endTime": fin,
+        "timeType": time_type,
+        "objectType": 1,
+        "keys": claves,
+    })
+    data = _data(d) or []
+    salida: dict[str, list[dict]] = {}
+    for bloque in data if isinstance(data, list) else []:
+        k = bloque.get("key")
+        if k:
+            salida[k] = bloque.get("value") or []
+    return salida
+
+
 def inversores(site_id: int | str) -> list[dict]:
     """Inversores (y baterías) instalados en un site."""
     d = _post("/ctrller-manager/powerstation/inverterSelect",

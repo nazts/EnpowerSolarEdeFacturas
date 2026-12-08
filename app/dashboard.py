@@ -3837,9 +3837,103 @@ def _anexar_energia_fv(serie: list[dict], serial: str, hoy: datetime) -> list[di
     return serie
 
 
+CAMPOS_LIVOLTEK = [
+    # (clave del portal, nombre visible, unidad, color, campo de salida)
+    ("PV Power",     "Solar",   "kW", "#E8A33D", "pvPower"),
+    ("Load Power",   "Consumo", "kW", "#2F9E44", "loadPower"),
+    ("Grid Power",   "Red",     "kW", "#3E7CB1", "gridPower"),
+]
+
+# periodos de Livoltek -> (timeType del portal, agrupacion)
+_LV_PERIODOS = {"today": 0, "week": 1, "month": 2, "year": 3}
+
+
+def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONResponse:
+    """Curva de potencia de una planta Livoltek, en el formato del monitoreo.
+
+    Livoltek SÍ entrega la serie real (288 puntos de 5 min). Las baterías casi
+    nunca existen en estas plantas, así que no se piden ni se dibujan.
+    """
+    from . import livoltek
+    try:
+        site_id = int(site_id_txt)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
+    if periodo not in _LV_PERIODOS:
+        periodo = "today"
+    # OJO: los timeType 1/2/3 del portal devuelven ceros; el 0 (puntos de 5 min)
+    # sí trae datos reales. Se pide SIEMPRE timeType=0 y se agrupa aquí.
+    time_type = 0
+    hoy = datetime.now()
+    if periodo == "today":
+        ini, fin = hoy, hoy
+    elif periodo == "week":
+        ini, fin = hoy - timedelta(days=6), hoy
+    elif periodo == "month":
+        ini, fin = hoy.replace(day=1), hoy
+    else:
+        # el portal no guarda un año entero de 5 min: se piden los 90 dias
+        # mas recientes, que es lo maximo que devuelve con datos
+        ini, fin = hoy - timedelta(days=90), hoy
+
+    try:
+        series = livoltek.serie_rango(
+            site_id, [c[0] for c in CAMPOS_LIVOLTEK],
+            ini.strftime("%Y-%m-%d 00:00:00"), fin.strftime("%Y-%m-%d 23:59:59"),
+            time_type=time_type)
+    except Exception as exc:  # noqa: BLE001 - portal caído
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+    # unir las tres claves en filas por instante
+    filas: dict[str, dict] = {}
+    for clave, _nom, _u, _col, salida in CAMPOS_LIVOLTEK:
+        for pt in series.get(clave) or []:
+            t = str(pt.get("datetime") or "")
+            if not t:
+                continue
+            fila = filas.setdefault(t, {"time": t})
+            v = pt.get("value")
+            if isinstance(v, (int, float)):
+                fila[salida] = round(float(v), 3)
+
+    # En semana/mes/año lo util no es la potencia pico (saldria plana) sino la
+    # ENERGIA del dia/mes: cada punto de 5 min es una potencia, y la energia es
+    # su integral (kW * 5/60 h). Asi la curva muestra lo que produjo cada dia.
+    if periodo != "today":
+        agg: dict[str, dict] = {}
+        for t in sorted(filas):
+            clave_t = t[:10] if periodo in ("week", "month") else t[:7]
+            destino = agg.setdefault(clave_t, {"time": clave_t})
+            for salida in ("pvPower", "loadPower", "gridPower"):
+                v = filas[t].get(salida)
+                if v is None:
+                    continue
+                destino[salida] = round((destino.get(salida) or 0) + v * (5 / 60), 3)
+        serie = [agg[k] for k in sorted(agg)]
+        campos = [
+            {"campo": "pvPower", "nombre": "Solar", "unidad": "kWh", "color": "#E8A33D"},
+            {"campo": "loadPower", "nombre": "Consumo", "unidad": "kWh", "color": "#2F9E44"},
+            {"campo": "gridPower", "nombre": "Red", "unidad": "kWh", "color": "#3E7CB1"},
+        ]
+        return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek"})
+    else:
+        serie = [filas[t] for t in sorted(filas)]
+
+    campos = [{"campo": c[4], "nombre": c[1], "unidad": c[2], "color": c[3]}
+              for c in CAMPOS_LIVOLTEK]
+    return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek"})
+
+
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
-def api_monitoreo_chart(plant_id: int, request: Request, periodo: str = "today",
+def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                         fuente: str = "noor", anio: int | None = None) -> JSONResponse:
+    if str(plant_id).startswith("lv"):
+        return _livoltek_chart(str(plant_id)[2:],
+                               request.query_params.get("periodo", "today"), request)
+    try:
+        plant_id = int(plant_id)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
     """Serie temporal de potencia (producción/consumo/red/batería).
 
     Fuente `noor` (por defecto): histórico real cada 5 min desde la nube
