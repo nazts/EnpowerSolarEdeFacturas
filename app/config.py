@@ -42,6 +42,11 @@ NOOR_CLAVE = os.environ.get("NOOR_CLAVE", "")
 
 # Livoltek (monitoreo web de las plantas de los clientes)
 LIVOLTEK_USUARIO = os.environ.get("LIVOLTEK_USUARIO", "")
+DEYE_USUARIO = os.environ.get("DEYE_USUARIO", "")
+DEYE_CLAVE = os.environ.get("DEYE_CLAVE", "")
+DEYE_TOKEN = os.environ.get("DEYE_TOKEN", "")
+# data center elegido: us1 = Americas, eu1 = Europa, in1 = India
+DEYE_BASE = os.environ.get("DEYE_BASE", "https://us1.deyecloud.com")
 LIVOLTEK_CLAVE = os.environ.get("LIVOLTEK_CLAVE", "")
 
 # Base de datos: si DATABASE_URL apunta a Postgres (Supabase) se usa esa;
