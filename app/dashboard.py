@@ -4186,10 +4186,16 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                         "unidad": "kW", "color": "#EA580C"}],
             "proveedor": "solarman"})
     if str(plant_id).startswith("dy"):
-        # Deye no expone su curva por la API publica: se devuelve vacio en vez
-        # de un error para que la ficha muestre un estado sin datos
-        return JSONResponse({"serie": [], "campos": [], "proveedor": "deye",
-                             "sin_curva": True})
+        try:
+            from . import deye
+            serie = deye.curva_dia(int(str(plant_id)[2:]))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        return JSONResponse({
+            "serie": serie,
+            "campos": [{"campo": "pvPower", "nombre": "Generación solar",
+                        "unidad": "kW", "color": "#9333EA"}],
+            "proveedor": "deye"})
     try:
         plant_id = int(plant_id)
     except ValueError:

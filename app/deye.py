@@ -106,3 +106,29 @@ def resumen() -> dict:
         "anio_kwh": d.get("generationYear"),
         "total_kwh": d.get("generationTotal"),
     }
+
+
+def curva_dia(site_id: int | str) -> list[dict]:
+    """Curva de potencia solar de hoy, en tramos de 5 min.
+
+    El endpoint ignora la fecha: siempre entrega el dia en curso.
+    Devuelve [{time, pvPower}] con la potencia en kW.
+    """
+    import datetime as _dt
+    d = _post("/maintain-s/history/power/day/overview",
+              {"stationIds": [int(site_id)]})
+    lst = (d[0] or {}).get("generationPowerList") or [] if d else []
+    porClave: dict[str, dict] = {}
+    for pt in lst:
+        ts = pt.get("dateTime")
+        v = pt.get("generationPower")
+        if ts is None or not isinstance(v, (int, float)):
+            continue
+        # el front agrupa en tramos de 5 min: redondear o ninguna clave coincide
+        t = _dt.datetime.fromtimestamp(ts)
+        t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
+        k = t.strftime("%Y-%m-%d %H:%M:%S")
+        kw = round(float(v) / 1000.0, 3)
+        if k not in porClave or kw > porClave[k]["pvPower"]:
+            porClave[k] = {"time": k, "pvPower": kw}
+    return [porClave[k] for k in sorted(porClave)]
