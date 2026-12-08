@@ -157,3 +157,45 @@ def resumen_org(token: str) -> dict:
         "anio_kwh": d.get("generationYear"),
         "total_kwh": d.get("generationTotal"),
     }
+
+
+def curva_dia(site_id: int | str, token: str | None = None) -> list[dict]:
+    """Curva de potencia solar de hoy, muestreada cada ~10 min.
+
+    Devuelve [{time, pvPower}] con la potencia en kW. El endpoint no acepta
+    fecha: siempre entrega el dia en curso.
+    """
+    for alias, tk in ([(None, token)] if token else _tokens()):
+        try:
+            d = _post(tk, "/maintain-s/history/power/day/overview",
+                      {"stationIds": [int(site_id)]})
+            lst = (d[0] or {}).get("generationPowerList") or [] if d else []
+        except Exception:  # noqa: BLE001 - probar la siguiente organizacion
+            continue
+        if not lst:
+            continue
+        import datetime as _dt
+        salida = []
+        for pt in sorted(lst, key=lambda z: z.get("dateTime") or 0):
+            ts = pt.get("dateTime")
+            v = pt.get("generationPower")
+            if ts is None or not isinstance(v, (int, float)):
+                continue
+            # el front agrupa en tramos de 5 min (:00, :05, :10...). Solarman
+            # muestrea a los 8 min, asi que se REDONDEA al tramo mas cercano;
+            # si no, ningun punto cae en una clave y la grafica sale vacia.
+            t = _dt.datetime.fromtimestamp(ts)
+            t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
+            salida.append({
+                "time": t.strftime("%Y-%m-%d %H:%M:%S"),
+                "pvPower": round(float(v) / 1000.0, 3),
+            })
+        if salida:
+            # una sola muestra por tramo de 5 min (la de mayor potencia)
+            porClave: dict[str, dict] = {}
+            for pt in salida:
+                k = pt["time"]
+                if k not in porClave or pt["pvPower"] > porClave[k]["pvPower"]:
+                    porClave[k] = pt
+            return [porClave[k] for k in sorted(porClave)]
+    return []
