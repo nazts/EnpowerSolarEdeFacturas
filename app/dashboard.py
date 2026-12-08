@@ -3388,8 +3388,57 @@ def api_monitoreo_cache_limpiar(request: Request) -> JSONResponse:
                         headers={"Cache-Control": "no-store"})
 
 
+def _livoltek_energia(site_id_txt: str, periodo: str) -> JSONResponse:
+    """Generación solar de una planta Livoltek en el periodo pedido.
+
+    Solo se devuelve `pvElectrical` (lo único que reporta el portal); el resto
+    de claves va a None para que el front no pinte bloques vacíos.
+    """
+    from . import livoltek
+    try:
+        site_id = int(site_id_txt)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
+    hoy = datetime.now()
+    if periodo == "today":
+        ini = hoy
+    elif periodo == "week":
+        ini = hoy - timedelta(days=6)
+    elif periodo == "month":
+        ini = hoy.replace(day=1)
+    else:
+        ini = hoy - timedelta(days=90)
+    try:
+        serie = livoltek.serie_rango(
+            site_id, ["PV Power"],
+            ini.strftime("%Y-%m-%d 00:00:00"), hoy.strftime("%Y-%m-%d 23:59:59"))
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    # energia = integral de la potencia (puntos de 5 min) en kWh
+    kwh = 0.0
+    for pt in serie.get("PV Power") or []:
+        v = pt.get("value")
+        if isinstance(v, (int, float)):
+            kwh += float(v) * (5 / 60)
+    resumen = {"pvElectrical": round(kwh, 2), "loadElectrical": None,
+               "gridTotalEnergy": None, "purchasingTotalEnergy": None,
+               "batCharge": None, "batDischarge": None,
+               "gridIndependenceRate": None, "co2Awolided": None,
+               "totalRevenue": None}
+    return JSONResponse({"resumen": resumen, "periodo": periodo,
+                         "proveedor": "livoltek"})
+
+
 @app.get("/api/monitoreo/planta/{plant_id}/energia")
-def api_monitoreo_energia(plant_id: int, request: Request, periodo: str = "today") -> JSONResponse:
+def api_monitoreo_energia(plant_id: str, request: Request,
+                          periodo: str = "today") -> JSONResponse:
+    if str(plant_id).startswith("lv"):
+        return _livoltek_energia(str(plant_id)[2:],
+                                 request.query_params.get("periodo", "today"))
+    try:
+        plant_id = int(plant_id)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
     """Resumen de energía por periodo (today/week/month/year/total).
 
     Clasifica la planta por familia de inversor:
@@ -3837,11 +3886,10 @@ def _anexar_energia_fv(serie: list[dict], serial: str, hoy: datetime) -> list[di
     return serie
 
 
+# Livoltek reporta la generacion; solo se pide y dibuja esa serie.
 CAMPOS_LIVOLTEK = [
     # (clave del portal, nombre visible, unidad, color, campo de salida)
-    ("PV Power",     "Solar",   "kW", "#E8A33D", "pvPower"),
-    ("Load Power",   "Consumo", "kW", "#2F9E44", "loadPower"),
-    ("Grid Power",   "Red",     "kW", "#3E7CB1", "gridPower"),
+    ("PV Power", "Solar", "kW", "#E8A33D", "pvPower"),
 ]
 
 # periodos de Livoltek -> (timeType del portal, agrupacion)
@@ -3904,17 +3952,14 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONRes
         for t in sorted(filas):
             clave_t = t[:10] if periodo in ("week", "month") else t[:7]
             destino = agg.setdefault(clave_t, {"time": clave_t})
-            for salida in ("pvPower", "loadPower", "gridPower"):
+            for salida in ("pvPower",):
                 v = filas[t].get(salida)
                 if v is None:
                     continue
                 destino[salida] = round((destino.get(salida) or 0) + v * (5 / 60), 3)
         serie = [agg[k] for k in sorted(agg)]
-        campos = [
-            {"campo": "pvPower", "nombre": "Solar", "unidad": "kWh", "color": "#E8A33D"},
-            {"campo": "loadPower", "nombre": "Consumo", "unidad": "kWh", "color": "#2F9E44"},
-            {"campo": "gridPower", "nombre": "Red", "unidad": "kWh", "color": "#3E7CB1"},
-        ]
+        campos = [{"campo": "pvPower", "nombre": "Generación solar",
+                   "unidad": "kWh", "color": "#E8A33D"}]
         return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek"})
     else:
         serie = [filas[t] for t in sorted(filas)]

@@ -233,6 +233,8 @@
   .cv-acc .cv-item{display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);cursor:pointer;font:inherit;font-size:11px}
   .cv-acc .cv-item:hover{border-color:var(--focus);color:var(--txt)}
   .mn-g6{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+  /* Livoltek solo da generacion: una tarjeta, no seis columnas vacias */
+  .mn-g6.solo-uno{grid-template-columns:minmax(0,260px)}
   .mn-g6 .m{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:11px 13px}
   .mn-g6 .m small{display:block;color:var(--muted);font-size:11.5px}
   .mn-g6 .m b{display:block;font-family:'Genos',monospace;font-size:25px;font-weight:600;color:var(--txt);line-height:1.1}
@@ -338,7 +340,8 @@
       <div class="cv-add" id="mnLegAdd" hidden></div>
       <div class="cv-acc"><button type="button" id="mnLegTodos" class="cv-item">Mostrar todos</button></div>
       <div class="mn-g6" id="mnG6"></div>
-      <div class="mn-g3">
+      <!-- Livoltek solo reporta generación: estos bloques son de Noor -->
+      <div class="mn-g3" id="mnG3">
         <div class="bg"><small>Ahorro</small><b><span id="mnAhorro">—</span><i>$</i></b></div>
         <div class="bg"><small>CO₂ evitado</small><b><span id="mnCo2">—</span><i>kg</i></b></div>
         <div class="bg"><small>Independencia de red</small>
@@ -792,6 +795,10 @@
     ['batDischarge','Batería descargada','var(--warn,#D68910)']
   ];
   var curvaKey = null;
+  /* Livoltek solo reporta GENERACION: en esas plantas se esconde todo lo demas
+     (consumo, red, bateria, ahorro, CO2, independencia) en vez de mostrar «—». */
+  function esLivoltek(){ return String(plantaActual).indexOf('lv') === 0; }
+
   function initGalaxia(){
     var st = $('#mnStars');
     if (!st.dataset.init){
@@ -800,12 +807,19 @@
       st.innerHTML = h; st.dataset.init = '1';
     }
     var g = $('#mnG6');
-    if (!g.dataset.init){
-      g.innerHTML = G6.map(function(m){
+    var lv = esLivoltek();
+    // en Livoltek solo existe el dato de generacion solar
+    var lista = lv ? G6.filter(function(m){ return m[0] === 'pvElectrical'; }) : G6;
+    g.className = 'mn-g6' + (lv ? ' solo-uno' : '');
+    if (g.dataset.init !== (lv ? 'lv' : 'noor')){
+      g.innerHTML = lista.map(function(m){
         return '<div class="m" style="--c:'+m[2]+'"><small>'+m[1]+'</small><b><span id="mnM-'+m[0]+'">—</span><i>kWh</i></b><div class="mn-bar"><span id="mnB-'+m[0]+'"></span></div></div>';
       }).join('');
-      g.dataset.init = '1';
+      g.dataset.init = lv ? 'lv' : 'noor';
     }
+    // el bloque de ahorro / CO2 / independencia no aplica a Livoltek
+    var g3 = document.getElementById('mnG3');
+    if (g3) g3.hidden = lv;
   }
   function cargarPeriodo(p){
     periodoActual = p;
@@ -830,8 +844,9 @@
   function numDec(v){ return Math.abs(v) >= 1000 ? 0 : 1; }
   function pintarMetricas(r, p){
     var max = 0;
-    G6.forEach(function(m){ var v = Number(r[m[0]]); if (!isNaN(v) && v > max) max = v; });
-    G6.forEach(function(m){
+    var lista = esLivoltek() ? G6.filter(function(m){ return m[0] === 'pvElectrical'; }) : G6;
+    lista.forEach(function(m){ var v = Number(r[m[0]]); if (!isNaN(v) && v > max) max = v; });
+    lista.forEach(function(m){
       var el = $('#mnM-'+m[0]), bar = $('#mnB-'+m[0]), v = r[m[0]];
       if (v == null || isNaN(v)){ el.textContent = '—'; bar.style.width = '0'; return; }
       v = Number(v);
