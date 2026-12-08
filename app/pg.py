@@ -112,11 +112,20 @@ def _obtener_pool(url: str):
                 # pooler de Supabase cerraba la unica conexion entre peticiones
                 # y el mapa pagaba 4-13 s de reconexion TLS en cada carga.
                 # max_lifetime alto para no reciclar tan a menudo.
+                # `check` descarta conexiones muertas al sacarlas del pool: el
+                # pooler de Supabase cierra las inactivas y psycopg entregaba
+                # una ya rota, lo que salia como 500 en la primera peticion.
+                # `open=True` BLOQUEA hasta llenar min_size conexiones, y con
+                # Supabase a 12 s por conexion eso retrasaba la primera carga
+                # ~35 s. Se abre tolerante y el min_size se cumple en segundo
+                # plano; `check` descarta las que el pooler dejo muertas.
                 _pool = ConnectionPool(
-                    url, min_size=3, max_size=12, timeout=20,
-                    max_idle=600, max_lifetime=1800, open=True,
+                    url, min_size=3, max_size=12, timeout=25,
+                    max_idle=900, max_lifetime=3600,
+                    check=ConnectionPool.check_connection,
                     kwargs={"row_factory": dict_row, "prepare_threshold": None},
                 )
+                _pool.open(wait=False)
     return _pool
 
 

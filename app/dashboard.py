@@ -1,6 +1,7 @@
 """Dashboard web: alta de NIC, autocompletado de razón social, alias/asesor y Excel."""
 from __future__ import annotations
 
+import json
 import math
 import re
 import threading
@@ -73,28 +74,11 @@ def _fmt_dinero(valor, moneda="DOP") -> str:
 templates = Jinja2Templates(directory=str(BASE / "templates"))
 templates.env.auto_reload = True  # recarga plantillas sin reiniciar el servidor
 
-def _calentar_conexion() -> None:
-    """Abre una conexion al arrancar para que el mapa no pague la espera.
-
-    El pooler de Supabase tarda ~7-10 s en la PRIMERA conexion de cada proceso
-    y ~0.2 s despues. Hacerla aqui (en segundo plano) deja el pool caliente
-    antes de que entre el primer usuario.
-    """
-    def _ping() -> None:
-        try:
-            with db.sesion() as conn:
-                conn.execute("SELECT 1").fetchone()
-        except Exception:  # noqa: BLE001 - el arranque no debe fallar por esto
-            pass
-    threading.Thread(target=_ping, daemon=True).start()
-
-
 @asynccontextmanager
 async def _ciclo(_app):
     """Al arrancar el panel enciende el reloj interno de la corrida diaria."""
     from . import agenda
     agenda.arrancar()
-    _calentar_conexion()
     _arrancar_precarga_inicial()
     yield
 
@@ -362,7 +346,10 @@ def _arrancar_precarga_inicial() -> None:
     arranque del servidor ni con las primeras peticiones del usuario.
     """
     def _run():
-        time.sleep(20)
+        # 120 s: la precarga de Noor consume el pool y competía con la primera
+        # carga del mapa. Con la base dormida, el primer usuario pagaba 30-40 s
+        # solo por esa competencia. Se deja pasar el primer tráfico.
+        time.sleep(120)
         try:
             if _GLOBAL.get("estado") != "corriendo":
                 _GLOBAL.update({"estado": "corriendo", "hechas": 0, "dias": 0,
@@ -838,19 +825,93 @@ def api_mapa(request: Request) -> JSONResponse:
         _salir_mapa()
 
 
+def _reintentar(fn, intentos: int = 3, espera: float = 0.7):
+    """Ejecuta `fn` reintentando SOLO errores de conexion.
+
+    El pooler de Supabase entrega a veces una conexion ya cerrada o tarda mas
+    de lo normal; sin reintento eso salia como 500 en la primera carga.
+    """
+    ultimo: Exception | None = None
+    for i in range(intentos):
+        try:
+            return fn()
+        except Exception as exc:  # noqa: BLE001 - se filtra abajo
+            nombre = type(exc).__name__.lower()
+            pasajero = any(k in nombre for k in (
+                "operational", "interface", "connection", "timeout", "closed",
+                "pool", "network", "reset"))
+            if not pasajero:
+                raise
+            ultimo = exc
+            if i < intentos - 1:
+                time.sleep(espera * (i + 1))
+    assert ultimo is not None
+    raise ultimo
+
+
 _MAPA_CACHE: dict = {"t": 0.0, "datos": None}
 _MAPA_CACHE_SEG = 45          # los contratos cambian poco: 45 s es de sobra
+# Copia en DISCO de los ultimos clientes buenos: sirve la respuesta al instante
+# cuando Supabase esta dormido (30 s de despertar) y se refresca en 2do plano.
+_MAPA_DISCO = BASE.parent / "data" / "mapa_clientes.json"
+
+
+def _mapa_guardar(clientes: list[dict]) -> None:
+    try:
+        _MAPA_DISCO.parent.mkdir(parents=True, exist_ok=True)
+        _MAPA_DISCO.write_text(
+            json.dumps({"t": time.time(), "clientes": clientes},
+                       ensure_ascii=False, default=str), encoding="utf-8")
+    except Exception:  # noqa: BLE001 - la cache nunca debe romper el mapa
+        pass
+
+
+def _mapa_leer() -> tuple[list[dict] | None, float]:
+    """Devuelve (clientes, antiguedad_en_segundos) o (None, inf)."""
+    try:
+        if not _MAPA_DISCO.exists():
+            return None, float("inf")
+        edad = time.time() - _MAPA_DISCO.stat().st_mtime
+        d = json.loads(_MAPA_DISCO.read_text(encoding="utf-8"))
+        c = d.get("clientes")
+        if isinstance(c, list) and c:
+            return c, edad
+    except Exception:  # noqa: BLE001
+        pass
+    return None, float("inf")
 
 
 def _mapa_cuerpo(request: Request) -> JSONResponse:
     # Cache en memoria de los CONTRATOS: es lo que el mapa necesita al abrir y
     # consultarlo cada vez costaba 5-25 s con la precarga de Noor corriendo.
     ahora_ts = time.time()
+    solo_clientes = request.query_params.get("solo") == "clientes"
     cacheado = _MAPA_CACHE["datos"]
     if (cacheado is not None
             and ahora_ts - _MAPA_CACHE["t"] < _MAPA_CACHE_SEG
-            and request.query_params.get("solo") == "clientes"):
+            and solo_clientes):
         return JSONResponse({**cacheado, "plantas_libres": []})
+
+    # Respuesta inmediata desde disco: si Supabase esta dormido tarda ~30 s en
+    # despertar, y el usuario ve el mapa vacio mientras tanto. Con una copia de
+    # menos de 6 h se responde YA y se refresca la base en segundo plano.
+    if solo_clientes:
+        guardados, edad = _mapa_leer()
+        if guardados is not None and edad < 6 * 3600:
+            _MAPA_CACHE.update({"t": ahora_ts, "datos": {"clientes": guardados}})
+
+            def _refrescar() -> None:
+                try:
+                    with db.conectar() as c2:
+                        frescos = db.clientes_mapa(c2)
+                    _MAPA_CACHE.update({"t": time.time(),
+                                        "datos": {"clientes": frescos}})
+                    _mapa_guardar(frescos)
+                except Exception:  # noqa: BLE001
+                    pass
+
+            threading.Thread(target=_refrescar, daemon=True).start()
+            return JSONResponse({"clientes": guardados, "plantas_libres": []})
 
     # Via rapida: `sesion()` llama a init_db (DDL) y compite con la precarga de
     # Noor por las conexiones del pool. Para el mapa basta conectar y leer.
@@ -963,6 +1024,7 @@ def _mapa_cuerpo(request: Request) -> JSONResponse:
     # vincular no se pintan: apareceran cuando se sincronicen y se asocien a un
     # contrato. Noor solo se usa para vincular una planta a un cliente.
     _MAPA_CACHE.update({"t": ahora_ts, "datos": {"clientes": clientes}})
+    _mapa_guardar(clientes)
     return JSONResponse({"clientes": clientes, "plantas_libres": []})
 
 
