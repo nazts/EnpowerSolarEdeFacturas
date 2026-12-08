@@ -113,6 +113,13 @@
   .mn-badge{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
   .mn-badge.ok{background:var(--ok-bg);color:var(--ok)}
   .mn-badge.no{background:var(--warn-bg);color:var(--warn)}
+  /* etiqueta del portal de origen (Weco / Livoltek) */
+  .mn-cab{display:block;line-height:1.35}
+  .mn-prov{display:inline-block;vertical-align:middle;margin-left:7px;
+    font-size:9.5px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;
+    padding:2px 7px;border-radius:5px;white-space:nowrap}
+  .mn-prov.wc{background:rgba(47,158,68,.13);color:#2F9E44;border:1px solid rgba(47,158,68,.3)}
+  .mn-prov.lv{background:rgba(37,99,235,.13);color:#2563EB;border:1px solid rgba(37,99,235,.3)}
   @media (max-width:900px){
     .mn-thead{display:none}
     .mn-card{grid-template-columns:repeat(4,minmax(0,1fr)) 24px;gap:10px 14px;padding:12px 14px}
@@ -414,6 +421,15 @@
       return terminos.every(function(t){ return bolsa.indexOf(t) !== -1; });
     });
   }
+  /* etiqueta del portal al que pertenece la planta (WECO = Noor, LIVOLTEK) */
+  function etqProv(prov){
+    if (!prov) return '';
+    var esLv = (prov === 'livoltek');
+    return '<span class="mn-prov ' + (esLv ? 'lv' : 'wc') + '" title="' +
+      (esLv ? 'Planta del portal Livoltek' : 'Planta del portal Weco') + '">' +
+      (esLv ? 'Livoltek' : 'Weco') + '</span>';
+  }
+
   function pintarLista(plantas){
     var g = $('#mnGrid');
     listaPlantas = plantas || [];
@@ -500,7 +516,8 @@
           ].filter(Boolean).join(' · ');
 
       return '<div class="mn-card mn-item" data-id="'+p.id+'" role="button" tabindex="0">' +
-        '<div class="mn-id"><span class="mn-nom" title="'+esc(p.nombre)+'">'+esc(p.nombre)+'</span>' +
+        '<div class="mn-id"><span class="mn-cab"><span class="mn-nom" title="'+esc(p.nombre)+'">'+
+          esc(p.nombre)+'</span>' + etqProv(p.proveedor) + '</span>' +
           '<span class="mn-sub"><span class="t">'+det+'</span></span></div>' +
         '<div class="mn-est"><span class="mn-badge '+(p.vinculado?'ok':'no')+'">'+(p.vinculado?'Vinculado':'Sin vincular')+'</span></div>' +
         metIco(fmt(p.pvPower,2), 'kW', 'Solar', 'sun', false, '#E8A33D', 'Potencia solar actual') +
@@ -512,9 +529,11 @@
       '</div>';
     }).join('');
     Array.prototype.forEach.call(g.querySelectorAll('.mn-card'), function(c){
-      c.addEventListener('click', function(){ abrirDetalle(Number(c.dataset.id)); });
+      // el id puede ser numerico (Noor) o 'lv<site>' (Livoltek)
+      var ref = c.dataset.id;
+      c.addEventListener('click', function(){ abrirDetalle(ref); });
       c.addEventListener('keydown', function(ev){
-        if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); abrirDetalle(Number(c.dataset.id)); }
+        if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); abrirDetalle(ref); }
       });
     });
   }
@@ -579,7 +598,9 @@
     fetchDetalle(true);
     if (timerDetalle) clearInterval(timerDetalle);
     timerDetalle = setInterval(function(){ fetchDetalle(false); }, 10000);
-    iniciarPrecarga(id);
+    // las plantas Livoltek no tienen historico de Noor ni precarga: saltarlas
+    if (String(id).indexOf('lv') !== 0) iniciarPrecarga(id);
+    else pararPrecarga();
   }
 
   // ---- precarga del historial del año en segundo plano ----

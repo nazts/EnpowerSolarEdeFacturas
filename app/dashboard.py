@@ -3009,6 +3009,57 @@ def monitoreo_page(request: Request):
     return templates.TemplateResponse(request, "monitoreo.html", {"activo": "monitoreo"})
 
 
+def _livoltek_listado(vinculos: dict) -> list[dict]:
+    """Plantas de Livoltek con el MISMO formato que las de Noor.
+
+    Se mezclan en el listado del monitoreo y se distinguen por `proveedor`.
+    Los datos en vivo salen de `queryPowerFlow`; si el portal no responde la
+    planta igual aparece (con los valores en None) para no perder el vinculo.
+    """
+    from . import livoltek
+    try:
+        with db.sesion() as conn:
+            filas = db.plantas_livoltek(conn)
+    except Exception:  # noqa: BLE001 - sin tabla todavia
+        return []
+
+    salida = []
+    for f in filas:
+        if not f.get("activo"):
+            continue
+        sid = int(f["site_id"])
+        flujo, soc = {}, None
+        try:
+            flujo = livoltek.flujo_energia(sid)
+            soc = _num(flujo.get("batterySOC"))
+        except Exception:  # noqa: BLE001 - una planta caida no tira el listado
+            flujo = {}
+        nic = f.get("contrato_nic")
+        salida.append({
+            "id": f"lv{sid}",              # prefijo: no colisiona con los ids de Noor
+            "site_id": sid,
+            "nombre": f.get("nombre") or f"Planta {sid}",
+            "pvPower": _num(flujo.get("pvPower")),
+            "loadPower": _num(flujo.get("loadPower")),
+            "consumoDia": None,            # se calcula en el detalle
+            "tipoInversor": None,
+            "pvDayEnergy": None,
+            "pvTotalEnergy": None,
+            "latitud": None, "longitud": None,
+            "direccion": f.get("direccion") or "",
+            "instalacion": "",
+            "vinculado": nic is not None,
+            "nic": nic,
+            "contrato_nombre": f.get("cliente") or None,
+            "soc": soc,
+            "clima": None,
+            "capacidad": f.get("capacidad_kwp"),
+            "proveedor": "livoltek",       # etiqueta del listado
+            "origen": "livoltek",
+        })
+    return salida
+
+
 @app.get("/api/monitoreo/plantas")
 def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
     """Todas las plantas Noor (aunque no estén vinculadas a un contrato).
@@ -3115,7 +3166,10 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
                 "contrato_nombre": cnombre,
                 "soc": soc,
                 "clima": cl,
+                "proveedor": "weco",      # etiqueta del listado
+                "origen": "noor",
             })
+        salida.extend(_livoltek_listado(vinculos))
         cache_noor.set(CLAVE_LISTA, salida)
         return JSONResponse({"plantas": salida, "cache": False})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
@@ -3126,10 +3180,85 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
-@app.get("/api/monitoreo/planta/{plant_id}")
-def api_monitoreo_planta(plant_id: int, request: Request) -> JSONResponse:
-    """Detalle de una planta: energía en vivo, flujo del día, alarmas, equipo y firmware."""
+def _detalle_livoltek(site_id_txt: str, request: Request) -> JSONResponse:
+    """Detalle de una planta Livoltek, con el MISMO formato que las de Noor.
+
+    Livoltek entrega la curva real en puntos de 5 min, así que `series` viene
+    completa (Noor no la daba y había que estimarla).
+    """
+    from . import livoltek
+    try:
+        site_id = int(site_id_txt)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
+    try:
+        with db.sesion() as conn:
+            fila = next((f for f in db.plantas_livoltek(conn)
+                         if int(f["site_id"]) == site_id), None)
+        if fila is None:
+            return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+        flujo = livoltek.flujo_energia(site_id)
+        inversores = livoltek.inversores(site_id)
+        series = livoltek.serie(site_id, ["PV Power", "Load Power", "Grid Power"])
+        reparto = livoltek.reparto_dia(site_id)
+    except Exception as exc:  # noqa: BLE001 - portal caído
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+    def _f(clave):
+        return _num(flujo.get(clave))
+
+    return JSONResponse({
+        "planta": {"id": f"lv{site_id}", "site_id": site_id,
+                   "nombre": fila.get("nombre") or f"Planta {site_id}",
+                   "direccion": fila.get("direccion") or "",
+                   "latitud": None, "longitud": None,
+                   "capacidad": fila.get("capacidad_kwp"),
+                   "sistema": fila.get("sistema"),
+                   "proveedor": "livoltek",
+                   "vinculado": fila.get("contrato_nic") is not None,
+                   "nic": fila.get("contrato_nic"),
+                   "contrato_nombre": fila.get("cliente")},
+        "energia": {"pvPower": _f("pvPower"),
+                    "loadPower": _f("loadPower"),
+                    "gridPower": _f("gridActivePower"),
+                    "batPower": _f("batteryPower"),
+                    "pvDayEnergy": None, "pvTotalEnergy": None},
+        "home": {"modo": None,
+                 "sistema": fila.get("sistema"),
+                 "equipos": len(inversores),
+                 "clima": None,
+                 "estado": "en línea" if fila.get("estado") == 1 else "fuera de línea",
+                 "soc": _f("batterySOC"),
+                 "potencia_bateria": _f("batteryPower"),
+                 "voltaje_bateria": _f("batteryVoltage"),
+                 "potencia_red": _f("gridActivePower"),
+                 "actualizado": flujo.get("updateTimeZone"),
+                 "modelo": (inversores[0].get("inverterSn") if inversores else None)},
+        "resumen": {k: _num(v) for k, v in reparto.items() if not k.endswith("Unit")},
+        "flujo": None,
+        "dispositivos": [{"alias": i.get("name") or i.get("alias"),
+                          "deviceSn": i.get("inverterSn"),
+                          "dataLoggerSn": None, "dtc": None, "firmware": None}
+                         for i in inversores],
+        "series": series,
+        "proveedor": "livoltek",
+        "alarmas": [],
+    }, headers={"Cache-Control": "no-store, must-revalidate"})
+
+
+@app.get("/api/monitoreo/planta/{plant_ref}")
+def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
+    """Detalle de una planta: energía en vivo, flujo del día, alarmas, equipo y firmware.
+
+    `plant_ref` es el id numerico de Noor o `lv<site_id>` para Livoltek.
+    """
     requiere_modulo(request, "monitoreo")
+    if plant_ref.startswith("lv"):
+        return _detalle_livoltek(plant_ref[2:], request)
+    try:
+        plant_id = int(plant_ref)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
     try:
         from . import noor
         with db.sesion() as conn:
