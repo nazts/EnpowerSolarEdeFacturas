@@ -3049,6 +3049,47 @@ def _deye_listado(vinculos: dict) -> list[dict]:
     return salida
 
 
+def _solarman_listado(vinculos: dict) -> list[dict]:
+    """Plantas de Solarman (las dos organizaciones) en el formato del panel."""
+    try:
+        from . import solarman
+        plantas = solarman.lista_plantas()
+    except Exception:  # noqa: BLE001 - portal caido: el listado sigue
+        return []
+    salida = []
+    for p in plantas:
+        sid = p.get("id")
+        if sid is None:
+            continue
+        vin = vinculos.get(f"sl{sid}") or (None, None)
+        dia = p.get("dia_kwh")
+        salida.append({
+            "id": f"sl{sid}",
+            "site_id": sid,
+            "org": p.get("org"),
+            "nombre": p.get("nombre"),
+            "capacidad": p.get("capacidad_kwp"),
+            "direccion": p.get("direccion") or "",
+            "sistema": p.get("tipo"),
+            "estado_txt": p.get("estado"),
+            "pvPower": p.get("pvPower") or 0.0,
+            "consumoDia": None,     # Solarman no reporta consumo
+            # el front divide entre 1000: se entrega en Wh como Noor
+            "pvDayEnergy": round(dia * 1000, 1) if dia is not None else None,
+            "pvTotalEnergy": (round(p["total_mwh"] * 1000, 1)
+                              if p.get("total_mwh") is not None else None),
+            "latitud": None, "longitud": None,
+            "vinculado": vin[0] is not None,
+            "nic": vin[0],
+            "contrato_nombre": vin[1],
+            "soc": None,
+            "clima": None,
+            "proveedor": "solarman",
+            "origen": "solarman",
+        })
+    return salida
+
+
 def _livoltek_listado(vinculos: dict) -> list[dict]:
     """Plantas de Livoltek con el MISMO formato que las de Noor.
 
@@ -3211,6 +3252,7 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
             })
         salida.extend(_livoltek_listado(vinculos))
         salida.extend(_deye_listado(vinculos))
+        salida.extend(_solarman_listado(vinculos))
         cache_noor.set(CLAVE_LISTA, salida)
         return JSONResponse({"plantas": salida, "cache": False})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
@@ -3331,6 +3373,45 @@ def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
     }, headers={"Cache-Control": "no-store, must-revalidate"})
 
 
+def _detalle_solarman(site_txt: str, request: Request) -> JSONResponse:
+    """Detalle de una planta Solarman, en el formato del monitoreo."""
+    try:
+        site_id = int(site_txt)
+    except ValueError:
+        return JSONResponse({"error": "Planta inválida"}, status_code=400)
+    try:
+        from . import solarman
+        plantas = solarman.lista_plantas()
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    p = next((x for x in plantas if int(x["id"]) == site_id), None)
+    if p is None:
+        return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+    dia = p.get("dia_kwh")
+    return JSONResponse({
+        "planta": {"id": f"sl{site_id}", "site_id": site_id,
+                   "nombre": p["nombre"], "direccion": p.get("direccion") or "",
+                   "latitud": None, "longitud": None,
+                   "capacidad": p.get("capacidad_kwp"),
+                   "sistema": p.get("tipo"), "proveedor": "solarman",
+                   "vinculado": False, "nic": None, "contrato_nombre": None},
+        "energia": {"pvPower": p.get("pvPower"),
+                    "pvDayEnergy": round(dia * 1000, 1) if dia is not None else None,
+                    "pvTotalEnergy": (round(p["total_mwh"] * 1000, 1)
+                                      if p.get("total_mwh") is not None else None),
+                    "loadPower": None, "gridPower": None, "batPower": None},
+        "home": {"modo": None, "sistema": p.get("tipo"), "equipos": None,
+                 "clima": None,
+                 "estado": "en línea" if p.get("en_linea") else "fuera de línea",
+                 "soc": None, "potencia_bateria": None, "voltaje_bateria": None,
+                 "potencia_red": None, "actualizado": p.get("actualizado"),
+                 "modelo": None},
+        "resumen": {"pvElectrical": dia},
+        "flujo": None, "dispositivos": [], "series": {}, "alarmas": [],
+        "proveedor": "solarman",
+    }, headers={"Cache-Control": "no-store, must-revalidate"})
+
+
 @app.get("/api/monitoreo/planta/{plant_ref}")
 def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
     """Detalle de una planta: energía en vivo, flujo del día, alarmas, equipo y firmware.
@@ -3342,6 +3423,8 @@ def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
         return _detalle_livoltek(plant_ref[2:], request)
     if plant_ref.startswith("dy"):
         return _detalle_deye(plant_ref[2:], request)
+    if plant_ref.startswith("sl"):
+        return _detalle_solarman(plant_ref[2:], request)
     try:
         plant_id = int(plant_ref)
     except ValueError:
@@ -3448,7 +3531,7 @@ def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
 
 @app.post("/api/monitoreo/planta/{plant_id}/refrescar")
 def api_monitoreo_refrescar(plant_id: str, request: Request) -> JSONResponse:
-    if str(plant_id).startswith(("lv", "dy")):
+    if str(plant_id).startswith(("lv", "dy", "sl")):
         # estas plantas se refrescan solas al pedir el detalle
         return JSONResponse({"ok": True, "sin_historial": True})
     """Invalida el caché de una planta para que la próxima lectura vaya a Noor.
@@ -3525,6 +3608,19 @@ def api_monitoreo_energia(plant_id: str, request: Request,
     if str(plant_id).startswith("lv"):
         return _livoltek_energia(str(plant_id)[2:],
                                  request.query_params.get("periodo", "today"))
+    if str(plant_id).startswith("sl"):
+        ref = str(plant_id)[2:]
+        try:
+            from . import solarman
+            pl = next((x for x in solarman.lista_plantas()
+                       if int(x["id"]) == int(ref)), None)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        if pl is None:
+            return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+        return JSONResponse({"resumen": {"pvElectrical": pl.get("dia_kwh")},
+                             "periodo": request.query_params.get("periodo", "today"),
+                             "proveedor": "solarman"})
     if str(plant_id).startswith("dy"):
         ref = str(plant_id)[2:]
         try:
@@ -4078,6 +4174,9 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
     if str(plant_id).startswith("lv"):
         return _livoltek_chart(str(plant_id)[2:],
                                request.query_params.get("periodo", "today"), request)
+    if str(plant_id).startswith("sl"):
+        return JSONResponse({"serie": [], "campos": [], "proveedor": "solarman",
+                             "sin_curva": True})
     if str(plant_id).startswith("dy"):
         # Deye no expone su curva por la API publica: se devuelve vacio en vez
         # de un error para que la ficha muestre un estado sin datos
@@ -4263,7 +4362,7 @@ def api_monitoreo_precarga_estado(plant_id: int, request: Request) -> JSONRespon
 
 @app.get("/api/monitoreo/planta/{plant_id}/anios")
 def api_monitoreo_anios(plant_id: str, request: Request) -> JSONResponse:
-    if str(plant_id).startswith(("lv", "dy")):
+    if str(plant_id).startswith(("lv", "dy", "sl")):
         return JSONResponse({"anios": [], "sin_historial": True})
     """Años con histórico disponible en Noor, del más reciente al más viejo.
 
@@ -4442,7 +4541,7 @@ def api_precarga_todas_cancelar(request: Request) -> JSONResponse:
 @app.post("/api/monitoreo/planta/{plant_id}/precarga")
 def api_monitoreo_precarga(plant_id: str, request: Request) -> JSONResponse:
     """Lanza (en segundo plano) la precarga del año para esta planta."""
-    if str(plant_id).startswith(("lv", "dy")):
+    if str(plant_id).startswith(("lv", "dy", "sl")):
         return JSONResponse({"ok": True, "sin_historial": True})
     requiere_modulo(request, "monitoreo")
     from threading import Thread
@@ -4467,7 +4566,7 @@ def api_monitoreo_precarga(plant_id: str, request: Request) -> JSONResponse:
 @app.get("/api/monitoreo/planta/{plant_id}/precarga/progreso")
 def api_monitoreo_precarga_progreso(plant_id: str, request: Request) -> JSONResponse:
     """Progreso de la precarga en curso."""
-    if str(plant_id).startswith(("lv", "dy")):
+    if str(plant_id).startswith(("lv", "dy", "sl")):
         return JSONResponse({"activo": False, "pct": 0, "sin_historial": True})
     requiere_modulo(request, "monitoreo")
     try:

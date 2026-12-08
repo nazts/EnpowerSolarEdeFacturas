@@ -121,6 +121,7 @@
   .mn-prov.wc{background:rgba(47,158,68,.13);color:#2F9E44;border:1px solid rgba(47,158,68,.3)}
   .mn-prov.lv{background:rgba(37,99,235,.13);color:#2563EB;border:1px solid rgba(37,99,235,.3)}
   .mn-prov.dy{background:rgba(147,51,234,.13);color:#9333EA;border:1px solid rgba(147,51,234,.3)}
+  .mn-prov.sl{background:rgba(234,88,12,.13);color:#EA580C;border:1px solid rgba(234,88,12,.3)}
   @media (max-width:900px){
     .mn-thead{display:none}
     .mn-card{grid-template-columns:repeat(4,minmax(0,1fr)) 24px;gap:10px 14px;padding:12px 14px}
@@ -428,7 +429,7 @@
   /* etiqueta del portal al que pertenece la planta (WECO = Noor, LIVOLTEK) */
   function esSoloGeneracionRef(id){
     var t = String(id);
-    return t.indexOf('lv') === 0 || t.indexOf('dy') === 0;
+    return t.indexOf('lv') === 0 || t.indexOf('dy') === 0 || t.indexOf('sl') === 0;
   }
 
   function etqProv(prov){
@@ -437,6 +438,8 @@
       return '<span class="mn-prov lv" title="Planta del portal Livoltek">Livoltek</span>';
     if (prov === 'deye')
       return '<span class="mn-prov dy" title="Planta del portal Deye Cloud">Deye</span>';
+    if (prov === 'solarman')
+      return '<span class="mn-prov sl" title="Planta del portal Solarman">Solarman</span>';
     return '<span class="mn-prov wc" title="Planta del portal Weco">Weco</span>';
   }
 
@@ -810,7 +813,8 @@
   function esLivoltek(){ return String(plantaActual).indexOf('lv') === 0; }
   /* Deye tambien reporta unicamente generacion */
   function esSoloGeneracion(){
-    return esLivoltek() || String(plantaActual).indexOf('dy') === 0;
+    var t = String(plantaActual);
+    return esLivoltek() || t.indexOf('dy') === 0 || t.indexOf('sl') === 0;
   }
 
   function initGalaxia(){
@@ -835,7 +839,7 @@
     var g3 = document.getElementById('mnG3');
     if (g3) g3.hidden = lv;
     // Deye no se vincula desde aqui: su portal no expone el contrato
-    var esDy = String(plantaActual).indexOf('dy') === 0;
+    var esDy = /^(dy|sl)/.test(String(plantaActual));
     var btnVin = document.getElementById('mnVincular');
     if (btnVin) btnVin.hidden = esDy;
   }
@@ -1550,8 +1554,9 @@
     if (!nic){ toast('Seleccione un contrato'); return; }
     // Livoltek y Noor son portales distintos: cada uno tiene su endpoint
     var esLv = String(plantaActual).indexOf('lv') === 0;
-    if (String(plantaActual).indexOf('dy') === 0){
-      toast('Las plantas de Deye se gestionan en su portal');
+    var pre = String(plantaActual).slice(0, 2);
+    if (pre === 'dy' || pre === 'sl'){
+      toast('Esta planta se gestiona en su propio portal');
       return;
     }
     var url = esLv ? '/api/livoltek/vincular' : '/api/monitoreo/vincular';
