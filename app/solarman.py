@@ -216,10 +216,12 @@ def flujo_energia(site_id: int | str, token: str | None = None) -> dict:
     portal no publica llegan en None: NO se inventan ni se rellenan con la
     generacion, porque una planta sin medidor no tiene consumo ni red reales.
     """
+    # cada organizacion tiene su propio token y solo ve SUS plantas: usar el
+    # ajeno devuelve 403, asi que se prueba con los dos hasta que uno responda
     for alias, tk in ([(None, token)] if token else _tokens()):
         try:
             d = _get(tk, f"/maintain-s/fast/system/{int(site_id)}")
-        except Exception:  # noqa: BLE001 - probar la siguiente organizacion
+        except Exception:  # noqa: BLE001 - 403 de otra org: probar la siguiente
             continue
         if not isinstance(d, dict) or not d.get("systemId"):
             continue
@@ -256,3 +258,30 @@ def flujo_energia(site_id: int | str, token: str | None = None) -> dict:
             "tiene_bateria": d.get("batteryPower") is not None or d.get("batterySoc") is not None,
         }
     return {}
+
+
+def dispositivos(site_id: int | str, tipo: str = "INVERTER") -> list[dict]:
+    """Inversores de la planta. El portal los agrupa bajo su colector."""
+    for alias, tk in _tokens():
+        try:
+            d = _get(tk, f"/maintain-s/power/deye/device/{int(site_id)}/device-list"
+                         f"?deviceType={tipo}&deviceName=")
+        except Exception:  # noqa: BLE001 - otra organizacion
+            continue
+        datos = (d or {}).get("data") or []
+        salida = []
+        for x in datos:
+            salida.append({
+                "id": x.get("deviceId"),
+                "sn": x.get("deviceSn"),
+                "nombre": x.get("deviceName") or x.get("deviceSn"),
+                "estado": {3: "en línea", 1: "fuera de línea"}.get(x.get("deviceStatus"),
+                                                                    "desconocido"),
+                "generacion_kwh": x.get("generation"),
+                "potencia_kw": (round(x["generationPower"] / 1000.0, 3)
+                                if isinstance(x.get("generationPower"), (int, float)) else None),
+                "recogido": x.get("collectionTime"),
+            })
+        if salida:
+            return salida
+    return []

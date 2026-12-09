@@ -3437,7 +3437,9 @@ def _detalle_solarman(site_txt: str, request: Request) -> JSONResponse:
         "sin_medidor": bool(flujo) and not (flujo.get("tiene_consumo")
                                             or flujo.get("tiene_red")
                                             or flujo.get("tiene_bateria")),
-        "dispositivos": [], "series": {}, "alarmas": [],
+        "dispositivos": (lambda: (solarman.dispositivos(site_id)
+                                  if hasattr(solarman, "dispositivos") else []))(),
+        "series": {}, "alarmas": [],
         "proveedor": "solarman",
     }, headers={"Cache-Control": "no-store, must-revalidate"})
 
