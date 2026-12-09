@@ -21,7 +21,19 @@ if [ ! -x ".venv/bin/python" ]; then
 fi
 
 paso "1/5 Bajando los cambios del repositorio"
-git pull --ff-only
+# credential.helper=manager: en algunos equipos el helper viene vacio y el pull
+# falla en silencio, dejando el panel con la version vieja
+git -c credential.helper=manager pull --ff-only origin main
+
+# el servicio lee HOST del .env: si no esta en 0.0.0.0 no responde desde la red
+if ! grep -q '^HOST=0.0.0.0' .env 2>/dev/null; then
+    if grep -q '^HOST=' .env 2>/dev/null; then
+        sed -i 's/^HOST=.*/HOST=0.0.0.0/' .env
+    else
+        printf 'HOST=0.0.0.0\n' >> .env
+    fi
+    verde "HOST=0.0.0.0 en el .env (visible en la red)"
+fi
 
 paso "2/5 Instalando dependencias"
 .venv/bin/python -m pip install --quiet --disable-pip-version-check -r requirements.txt
@@ -45,5 +57,13 @@ else
 fi
 
 paso "5/5 Versión en el servidor"
-git log -1 --oneline
+echo "  codigo:  $(git log -1 --oneline)"
+echo "  en red:  $(git log -1 --oneline origin/main)"
+# si el codigo y el remoto no coinciden, el pull no aplico
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+    rojo "  OJO: el servidor NO quedo en la ultima version"
+    echo  "  Revisa: git status   y   git log --oneline -3"
+else
+    verde "  servidor en la ultima version"
+fi
 verde "listo"

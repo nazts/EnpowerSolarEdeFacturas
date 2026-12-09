@@ -3006,7 +3006,10 @@ def _vinculos(conn) -> dict:
 @app.get("/monitoreo")
 def monitoreo_page(request: Request):
     requiere_modulo(request, "monitoreo")
-    return templates.TemplateResponse(request, "monitoreo.html", {"activo": "monitoreo"})
+    # sin esta cabecera el navegador guarda el HTML y sigue mostrando la
+    # version anterior aunque el servidor ya este actualizado
+    return templates.TemplateResponse(request, "monitoreo.html", {"activo": "monitoreo"},
+                                      headers={"Cache-Control": "no-store, must-revalidate"})
 
 
 def _deye_listado(vinculos: dict) -> list[dict]:
