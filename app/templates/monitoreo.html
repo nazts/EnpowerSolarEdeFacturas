@@ -69,6 +69,19 @@
     border:0;border-radius:7px;background:var(--card2);color:var(--muted);cursor:pointer;
     font-size:10px;flex:0 0 auto}
   .mn-buscar-x:hover{background:var(--line);color:var(--txt)}
+  /* chips de filtro por proveedor */
+  .mn-chips{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 12px}
+  .mn-chip-f{display:inline-flex;align-items:center;gap:6px;
+    font:inherit;font-size:11.5px;font-weight:700;letter-spacing:.2px;
+    padding:6px 11px;border-radius:8px;cursor:pointer;
+    background:var(--card);color:var(--muted);border:1px solid var(--line);
+    transition:background .12s,color .12s,border-color .12s}
+  .mn-chip-f:hover{background:var(--card2);color:var(--txt)}
+  .mn-chip-f b{font-size:11px;font-weight:800;opacity:.75}
+  .mn-chip-f.act{background:var(--accent);color:#fff;border-color:var(--accent)}
+  .mn-chip-f.act b{opacity:.9}
+  .mn-chip-f .pt{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
+  .mn-chip-f.act .pt{box-shadow:0 0 0 2px rgba(255,255,255,.45)}
   .mn-vacio-b{grid-column:1 / -1;text-align:center;padding:38px 18px;color:var(--muted);font-size:13px}
   .mn-vacio-b i{display:block;font-size:30px;margin-bottom:8px;opacity:.5}
   .mn-thead{padding:0 18px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:-2px}
@@ -285,6 +298,8 @@
         <i class="bi bi-x-lg"></i>
       </button>
     </div>
+    <!-- filtro por portal de origen -->
+    <div class="mn-chips" id="mnChips"></div>
     <div class="mn-grid" id="mnGrid"></div>
   </div>
 
@@ -415,11 +430,51 @@
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
   }
+  /* proveedor activo en los chips: '' = todas */
+  var provFiltro = '';
+  var PROVS = [
+    { k: '',         t: 'Todas',     c: '' },
+    { k: 'weco',     t: 'Weco',      c: '#2F9E44' },
+    { k: 'livoltek', t: 'Livoltek',  c: '#2563EB' },
+    { k: 'deye',     t: 'Deye',      c: '#9333EA' },
+    { k: 'solarman', t: 'Solarman',  c: '#EA580C' }
+  ];
+
+  function pintarChips(){
+    var el = document.getElementById('mnChips');
+    if (!el) return;
+    var cuenta = { '': listaPlantas.length };
+    listaPlantas.forEach(function(p){
+      var k = p.proveedor || 'weco';
+      cuenta[k] = (cuenta[k] || 0) + 1;
+    });
+    el.innerHTML = PROVS.filter(function(p){
+      // ocultar el chip de un portal sin plantas
+      return p.k === '' || cuenta[p.k];
+    }).map(function(p){
+      var act = (provFiltro === p.k) ? ' act' : '';
+      var punto = p.c ? '<span class="pt" style="background:' + p.c + '"></span>' : '';
+      return '<button type="button" class="mn-chip-f' + act + '" data-prov="' + p.k + '">' +
+             punto + p.t + ' <b>' + (cuenta[p.k] || 0) + '</b></button>';
+    }).join('');
+    Array.prototype.forEach.call(el.querySelectorAll('.mn-chip-f'), function(b){
+      b.addEventListener('click', function(){
+        provFiltro = b.dataset.prov || '';
+        pintarChips();
+        aplicarBusqueda();
+      });
+    });
+  }
+
   function filtrarPlantas(){
     var q = sinAcentos(($('#mnBuscar') && $('#mnBuscar').value) || '').trim();
-    if (!q) return listaPlantas.slice();
+    var base = listaPlantas;
+    if (provFiltro){
+      base = base.filter(function(p){ return (p.proveedor || 'weco') === provFiltro; });
+    }
+    if (!q) return base.slice();
     var terminos = q.split(/\s+/).filter(Boolean);
-    return listaPlantas.filter(function(p){
+    return base.filter(function(p){
       var bolsa = sinAcentos([
         p.nombre, p.nic, p.contrato_nombre, p.direccion, p.alias
       ].filter(Boolean).join(' '));
@@ -446,6 +501,7 @@
   function pintarLista(plantas){
     var g = $('#mnGrid');
     listaPlantas = plantas || [];
+    pintarChips();
     aplicarBusqueda();
   }
   function aplicarBusqueda(){
