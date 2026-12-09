@@ -3067,6 +3067,8 @@ def _solarman_listado(vinculos: dict) -> list[dict]:
             "id": f"sl{sid}",
             "site_id": sid,
             "org": p.get("org"),
+            # Solarman tiene dos carteras: se etiquetan por separado
+            "proveedor": ("canadian" if p.get("org") == "cs" else "deyepv"),
             "nombre": p.get("nombre"),
             "capacidad": p.get("capacidad_kwp"),
             "direccion": p.get("direccion") or "",
@@ -3084,7 +3086,6 @@ def _solarman_listado(vinculos: dict) -> list[dict]:
             "contrato_nombre": vin[1],
             "soc": None,
             "clima": None,
-            "proveedor": "solarman",
             "origen": "solarman",
         })
     return salida

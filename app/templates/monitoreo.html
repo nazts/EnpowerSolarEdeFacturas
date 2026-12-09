@@ -135,6 +135,7 @@
   .mn-prov.lv{background:rgba(37,99,235,.13);color:#2563EB;border:1px solid rgba(37,99,235,.3)}
   .mn-prov.dy{background:rgba(147,51,234,.13);color:#9333EA;border:1px solid rgba(147,51,234,.3)}
   .mn-prov.sl{background:rgba(234,88,12,.13);color:#EA580C;border:1px solid rgba(234,88,12,.3)}
+  .mn-prov.dp{background:rgba(190,24,93,.13);color:#BE185D;border:1px solid rgba(190,24,93,.3)}
   @media (max-width:900px){
     .mn-thead{display:none}
     .mn-card{grid-template-columns:repeat(4,minmax(0,1fr)) 24px;gap:10px 14px;padding:12px 14px}
@@ -436,8 +437,9 @@
     { k: '',         t: 'Todas',     c: '' },
     { k: 'weco',     t: 'Weco',      c: '#2F9E44' },
     { k: 'livoltek', t: 'Livoltek',  c: '#2563EB' },
-    { k: 'deye',     t: 'Deye',      c: '#9333EA' },
-    { k: 'solarman', t: 'Solarman',  c: '#EA580C' }
+    { k: 'deye',     t: 'Deye Cloud', c: '#9333EA' },
+    { k: 'canadian', t: 'Canadian',   c: '#EA580C' },
+    { k: 'deyepv',   t: 'Deye PV',    c: '#BE185D' }
   ];
 
   function pintarChips(){
@@ -493,6 +495,10 @@
       return '<span class="mn-prov lv" title="Planta del portal Livoltek">Livoltek</span>';
     if (prov === 'deye')
       return '<span class="mn-prov dy" title="Planta del portal Deye Cloud">Deye</span>';
+    if (prov === 'canadian')
+      return '<span class="mn-prov sl" title="Solarman · Genera Solar (Canadian)">Canadian</span>';
+    if (prov === 'deyepv')
+      return '<span class="mn-prov dp" title="Solarman · Genera Solar (Deye)">Deye PV</span>';
     if (prov === 'solarman')
       return '<span class="mn-prov sl" title="Planta del portal Solarman">Solarman</span>';
     return '<span class="mn-prov wc" title="Planta del portal Weco">Weco</span>';
