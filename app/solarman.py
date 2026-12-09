@@ -62,6 +62,14 @@ def _s(token: str) -> requests.Session:
     return s
 
 
+def _get(token: str, path: str) -> Any:
+    """GET contra la API de Solarman."""
+    s = _s(token)
+    r = s.get(f"{BASE}{path}", timeout=25)
+    r.raise_for_status()
+    return r.json()
+
+
 def _post(token: str, path: str, body: dict[str, Any]) -> Any:
     r = _s(token).post(BASE + path, json=body, timeout=_TIMEOUT)
     if r.status_code != 200:
@@ -199,3 +207,52 @@ def curva_dia(site_id: int | str, token: str | None = None) -> list[dict]:
                     porClave[k] = pt
             return [porClave[k] for k in sorted(porClave)]
     return []
+
+
+def flujo_energia(site_id: int | str, token: str | None = None) -> dict:
+    """Flujo de energia de la planta tal como lo reporta Solarman.
+
+    Devuelve los campos en kW / kWh con los nombres de /fast/system. Los que el
+    portal no publica llegan en None: NO se inventan ni se rellenan con la
+    generacion, porque una planta sin medidor no tiene consumo ni red reales.
+    """
+    for alias, tk in ([(None, token)] if token else _tokens()):
+        try:
+            d = _get(tk, f"/maintain-s/fast/system/{int(site_id)}")
+        except Exception:  # noqa: BLE001 - probar la siguiente organizacion
+            continue
+        if not isinstance(d, dict) or not d.get("systemId"):
+            continue
+
+        def _kw(clave):
+            v = d.get(clave)
+            return round(float(v) / 1000.0, 3) if isinstance(v, (int, float)) else None
+
+        def _kwh(valor, potencia):
+            # el portal da energia del dia en kWh y los totales en la misma
+            # unidad; si viene la potencia pero no la energia, no se deriva
+            return round(float(valor), 2) if isinstance(valor, (int, float)) else None
+
+        return {
+            "solar_kw": _kw("generationPower"),
+            "solar_kwh": _kwh(d.get("generationValue"), None),
+            "solar_total_kwh": _kwh(d.get("generationUploadTotal"), None),
+            "consumo_kw": _kw("usePower"),
+            "consumo_kwh": _kwh(d.get("useValue"), None),
+            "red_kw": _kw("gridPower"),
+            "red_kwh": _kwh(d.get("gridValue"), None),
+            "compra_kw": _kw("buyPower"),
+            "compra_kwh": _kwh(d.get("buyValue"), None),
+            "bateria_kw": _kw("batteryPower"),
+            "carga_kw": _kw("chargePower"),
+            "descarga_kw": _kw("dischargePower"),
+            "soc": d.get("batterySoc"),
+            "ingreso": d.get("incomeValue"),
+            "co2": None,
+            "actualizado": d.get("lastUpdateTime"),
+            # que series trae de verdad esta planta
+            "tiene_consumo": d.get("usePower") is not None or d.get("useValue") is not None,
+            "tiene_red": d.get("gridPower") is not None or d.get("gridValue") is not None,
+            "tiene_bateria": d.get("batteryPower") is not None or d.get("batterySoc") is not None,
+        }
+    return {}

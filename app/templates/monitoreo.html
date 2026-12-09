@@ -669,6 +669,9 @@
     periodoActual = 'today';
     curvaKey = null;
     anioSel = null; aniosCache = null;      // otra planta, otro histórico
+    // limpiar lo de la planta anterior: si la respuesta tarda, el usuario no
+    // debe seguir viendo el nombre y los datos del cliente que abrió antes
+    limpiarDetalle();
     window.scrollTo(0,0);
     fetchDetalle(true);
     if (timerDetalle) clearInterval(timerDetalle);
@@ -676,6 +679,24 @@
     // las plantas Livoltek no tienen historico de Noor ni precarga: saltarlas
     if (!esSoloGeneracionRef(id)) iniciarPrecarga(id);
     else pararPrecarga();
+  }
+
+  /* Deja la ficha en blanco. Se usa al cambiar de planta para que no queden
+     el nombre ni los KPI del cliente anterior. */
+  function limpiarDetalle(){
+    var nom = $('#mnNombre');
+    if (nom) nom.textContent = 'Cargando…';
+    var vinc = $('#mnVinculo');
+    if (vinc) vinc.innerHTML = '';
+    ['#mnModo', '#mnSistema'].forEach(function(sel){
+      var el = document.querySelector(sel);
+      if (el) el.hidden = true;
+    });
+    // KPI de la planta anterior
+    var kpis = document.querySelector('.mn-kpis');
+    if (kpis) kpis.innerHTML = '';
+    // estado en la cabecera
+    setEstado(true, 'Cargando…');
   }
 
   // ---- precarga del historial del año en segundo plano ----
@@ -735,12 +756,19 @@
     }
     // cache:'no-store' + param único: sin esto el navegador sirve la respuesta
     // anterior y el panel parece congelado aunque el backend tenga datos nuevos
-    fetch('/api/monitoreo/planta/'+plantaActual+'?t='+Date.now(),
+    // se guarda la planta de ESTA peticion: si el usuario ya abrio otra, la
+    // respuesta que llegue tarde se descarta (si no, pisa la ficha actual)
+    var pedida = plantaActual;
+    fetch('/api/monitoreo/planta/'+pedida+'?t='+Date.now(),
           {cache:'no-store'})
       .then(function(r){ return r.json(); }).then(function(d){
+      if (pedida !== plantaActual) return;      // llego tarde: ignorar
       if (d.error) throw new Error(d.error);
       pintarDetalle(d, inicial);
-    }).catch(function(e){ setEstado(false, 'Error al cargar la planta'); });
+    }).catch(function(e){
+      if (pedida !== plantaActual) return;
+      setEstado(false, 'Error al cargar la planta');
+    });
   }
 
   function pintarDetalle(d, inicial){

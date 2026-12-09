@@ -3163,7 +3163,7 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
     if not refrescar:
         guardado = cache_noor.get(CLAVE_LISTA, 600)
         if guardado is not None:
-            return JSONResponse({"plantas": guardado, "cache": True})
+            return JSONResponse({"plantas": guardado, "cache": True}, headers={"Cache-Control": "no-store"})
 
     try:
         with db.sesion() as conn:
@@ -3258,12 +3258,12 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         salida.extend(_deye_listado(vinculos))
         salida.extend(_solarman_listado(vinculos))
         cache_noor.set(CLAVE_LISTA, salida)
-        return JSONResponse({"plantas": salida, "cache": False})
+        return JSONResponse({"plantas": salida, "cache": False}, headers={"Cache-Control": "no-store"})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
         # si Noor falla pero hay caché, se sirve lo último bueno
         viejo = cache_noor.get(CLAVE_LISTA, 86400)
         if viejo is not None:
-            return JSONResponse({"plantas": viejo, "cache": True, "aviso": str(exc)})
+            return JSONResponse({"plantas": viejo, "cache": True, "aviso": str(exc)}, headers={"Cache-Control": "no-store"})
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
@@ -3392,6 +3392,22 @@ def _detalle_solarman(site_txt: str, request: Request) -> JSONResponse:
     if p is None:
         return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
     dia = p.get("dia_kwh")
+
+    # flujo real del portal: consumo, red, bateria y SOC cuando la planta tiene
+    # medidor. Si no lo tiene vienen en None: se muestra "sin medidor" en vez de
+    # repetir la generacion como si fuera consumo.
+    try:
+        flujo = solarman.flujo_energia(site_id) or {}
+    except Exception:  # noqa: BLE001 - el detalle sigue con la generacion
+        flujo = {}
+
+    solar_kw = flujo.get("solar_kw")
+    if solar_kw is None:
+        solar_kw = p.get("pvPower")
+    solar_kwh = flujo.get("solar_kwh")
+    if solar_kwh is None:
+        solar_kwh = dia
+
     return JSONResponse({
         "planta": {"id": f"sl{site_id}", "site_id": site_id,
                    "nombre": p["nombre"], "direccion": p.get("direccion") or "",
@@ -3399,19 +3415,29 @@ def _detalle_solarman(site_txt: str, request: Request) -> JSONResponse:
                    "capacidad": p.get("capacidad_kwp"),
                    "sistema": p.get("tipo"), "proveedor": "solarman",
                    "vinculado": False, "nic": None, "contrato_nombre": None},
-        "energia": {"pvPower": p.get("pvPower"),
-                    "pvDayEnergy": round(dia * 1000, 1) if dia is not None else None,
+        "energia": {"pvPower": solar_kw,
+                    "pvDayEnergy": round(solar_kwh * 1000, 1) if solar_kwh is not None else None,
                     "pvTotalEnergy": (round(p["total_mwh"] * 1000, 1)
                                       if p.get("total_mwh") is not None else None),
-                    "loadPower": None, "gridPower": None, "batPower": None},
+                    "loadPower": flujo.get("consumo_kw"),
+                    "gridPower": flujo.get("red_kw"),
+                    "batPower": flujo.get("bateria_kw")},
         "home": {"modo": None, "sistema": p.get("tipo"), "equipos": None,
                  "clima": None,
                  "estado": "en línea" if p.get("en_linea") else "fuera de línea",
-                 "soc": None, "potencia_bateria": None, "voltaje_bateria": None,
-                 "potencia_red": None, "actualizado": p.get("actualizado"),
+                 "soc": flujo.get("soc"),
+                 "potencia_bateria": flujo.get("bateria_kw"),
+                 "voltaje_bateria": None,
+                 "potencia_red": flujo.get("red_kw"),
+                 "actualizado": p.get("actualizado"),
                  "modelo": None},
         "resumen": {"pvElectrical": dia},
-        "flujo": None, "dispositivos": [], "series": {}, "alarmas": [],
+        "flujo": flujo or None,
+        # que no se pueda mostrar porque el portal no lo publica
+        "sin_medidor": bool(flujo) and not (flujo.get("tiene_consumo")
+                                            or flujo.get("tiene_red")
+                                            or flujo.get("tiene_bateria")),
+        "dispositivos": [], "series": {}, "alarmas": [],
         "proveedor": "solarman",
     }, headers={"Cache-Control": "no-store, must-revalidate"})
 
