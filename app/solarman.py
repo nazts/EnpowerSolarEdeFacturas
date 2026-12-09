@@ -16,6 +16,8 @@ token se obtiene pasando el captcha a mano y exportando las cookies.
 """
 from __future__ import annotations
 
+import datetime
+
 import os
 from typing import Any
 
@@ -281,6 +283,53 @@ def dispositivos(site_id: int | str, tipo: str = "INVERTER") -> list[dict]:
                 "potencia_kw": (round(x["generationPower"] / 1000.0, 3)
                                 if isinstance(x.get("generationPower"), (int, float)) else None),
                 "recogido": x.get("collectionTime"),
+            })
+        if salida:
+            return salida
+    return []
+
+
+def serie_dia(site_id: int | str) -> list[dict]:
+    """Curva completa del dia: solar, consumo, red, bateria y SOC.
+
+    El endpoint real (descubierto en el JS del portal) es
+    GET /maintain-s/history/power/{id}/record con year, month y day SUELTOS;
+    mandar 'date' devuelve 400. Los valores llegan en VATIOS.
+    """
+    hoy = datetime.date.today()
+    for alias, tk in _tokens():
+        try:
+            d = _get(tk, f"/maintain-s/history/power/{int(site_id)}/record"
+                         f"?year={hoy.year}&month={hoy.month}&day={hoy.day}")
+        except Exception:  # noqa: BLE001 - otra organizacion
+            continue
+        recs = (d or {}).get("records") or []
+        if not recs:
+            continue
+        salida = []
+        for x in sorted(recs, key=lambda z: z.get("dateTime") or 0):
+            ts = x.get("dateTime")
+            if ts is None:
+                continue
+
+            def kw(clave):
+                v = x.get(clave)
+                return round(float(v) / 1000.0, 3) if isinstance(v, (int, float)) else None
+
+            # el front agrupa en tramos de 5 min: redondear o nada coincide
+            t = datetime.datetime.fromtimestamp(ts)
+            t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
+            salida.append({
+                "time": t.strftime("%Y-%m-%d %H:%M:%S"),
+                "pvPower": kw("generationPower"),
+                "consumoPower": kw("usePower"),
+                # gridPower positivo = vertido a la red; el portal lo da al reves
+                "redPower": (-kw("gridPower")) if kw("gridPower") is not None else None,
+                "bateriaPower": kw("batteryPower"),
+                "soc": x.get("batterySoc"),
+                "compraPower": kw("buyPower"),
+                "cargaPower": kw("chargePower"),
+                "descargaPower": kw("dischargePower"),
             })
         if salida:
             return salida

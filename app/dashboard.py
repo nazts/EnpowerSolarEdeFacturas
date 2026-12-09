@@ -4209,14 +4209,34 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
     if str(plant_id).startswith("sl"):
         try:
             from . import solarman
-            serie = solarman.curva_dia(int(str(plant_id)[2:]))
+            # record/ {year,month,day} trae las 5 series; curva_dia es el respaldo
+            serie = solarman.serie_dia(int(str(plant_id)[2:]))
+            if not serie:
+                serie = solarman.curva_dia(int(str(plant_id)[2:]))
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({"error": str(exc)}, status_code=502)
-        return JSONResponse({
-            "serie": serie,
-            "campos": [{"campo": "pvPower", "nombre": "Generación solar",
-                        "unidad": "kW", "color": "#EA580C"}],
-            "proveedor": "solarman"})
+        # solo se dibuja la serie que trae datos reales: las que el portal
+        # deja en null (planta sin medidor) no se pintan como cero
+        def _hay(campo):
+            return any(x.get(campo) is not None for x in serie)
+        campos = []
+        if _hay("pvPower"):
+            campos.append({"campo": "pvPower", "nombre": "Generación solar",
+                           "unidad": "kW", "color": "#EA580C"})
+        if _hay("consumoPower"):
+            campos.append({"campo": "consumoPower", "nombre": "Consumo",
+                           "unidad": "kW", "color": "#2563EB"})
+        if _hay("redPower"):
+            campos.append({"campo": "redPower", "nombre": "Red",
+                           "unidad": "kW", "color": "#2CA089"})
+        if _hay("bateriaPower"):
+            campos.append({"campo": "bateriaPower", "nombre": "Batería",
+                           "unidad": "kW", "color": "#7C3AED"})
+        if _hay("soc"):
+            campos.append({"campo": "soc", "nombre": "SOC",
+                           "unidad": "%", "color": "#64748B"})
+        return JSONResponse({"serie": serie, "campos": campos,
+                             "proveedor": "solarman"})
     if str(plant_id).startswith("dy"):
         try:
             from . import deye
