@@ -55,6 +55,14 @@ def _post(path: str, body: dict[str, Any]) -> Any:
     return d
 
 
+def _get(path: str, params: dict[str, Any] | None = None) -> Any:
+    """GET autenticado. Varios endpoints del portal solo aceptan GET."""
+    r = _s().get(BASE + path, params=params or {}, timeout=_TIMEOUT)
+    if r.status_code != 200:
+        raise DeyeError(f"Deye {path} -> HTTP {r.status_code}: {r.text[:160]}")
+    return r.json()
+
+
 def lista_plantas() -> list[dict]:
     """Plantas de la cuenta con sus datos del día."""
     # el endpoint EXIGE page/size tambien en la query string
@@ -91,8 +99,68 @@ def lista_plantas() -> list[dict]:
             "estado": s.get("networkStatus"),
             "en_linea": s.get("operating") is True,
             "actualizado": s.get("lastUpdateTime"),
+            # consumo de la casa: el portal lo trae en el mismo listado
+            "consumo_kw": (round((s.get("usePower") or 0) / 1000.0, 3)
+                           if s.get("usePower") is not None else None),
+            "consumo_dia_kwh": s.get("useMonth"),
+            "tarifa_red": s.get("gridInterconnectionType"),
         })
     return salida
+
+
+def flujo_energia(site_id: int | str) -> dict:
+    """Flujo de energia en vivo de una planta.
+
+    `/maintain-s/fast/system/{id}` entrega potencia solar, consumo, red y
+    bateria (SOC incluido) en la misma respuesta. Las potencias vienen en W y
+    pueden ser negativas: en bateria/red el signo indica el sentido.
+    """
+    d = _get(f"/maintain-s/fast/system/{int(site_id)}")
+    if not isinstance(d, dict) or not d.get("systemId"):
+        return {}
+
+    def _kw(clave: str) -> float | None:
+        v = d.get(clave)
+        return round(float(v) / 1000.0, 3) if isinstance(v, (int, float)) else None
+
+    def _numero(clave: str) -> float | None:
+        v = d.get(clave)
+        return round(float(v), 2) if isinstance(v, (int, float)) else None
+
+    return {
+        "solar_kw": _kw("generationPower"),
+        "solar_kwh": _numero("generationValue"),
+        "solar_total_kwh": _numero("generationUploadTotal"),
+        "consumo_kw": _kw("usePower"),
+        "consumo_kwh": _numero("useValue"),
+        "consumo_total_kwh": _numero("useUploadTotal"),
+        "red_kw": _kw("gridPower"),
+        "red_kwh": _numero("gridValue"),
+        "compra_kw": _kw("buyPower"),
+        "compra_kwh": _numero("buyValue"),
+        "compra_total_kwh": _numero("buyUploadTotal"),
+        # bateria: chargePower y dischargePower llegan negativos cuando aplican
+        "bateria_kw": _kw("batteryPower"),
+        "carga_kw": _kw("chargePower"),
+        "descarga_kw": _kw("dischargePower"),
+        "carga_kwh": _numero("chargeValue"),
+        "descarga_kwh": _numero("dischargeValue"),
+        "carga_total_kwh": _numero("chargeUploadTotal"),
+        "descarga_total_kwh": _numero("dischargeUploadTotal"),
+        "soc": _numero("batterySoc"),
+        "voltaje_bateria": _numero("batteryBv"),
+        "estado_bateria": d.get("batteryStatus"),
+        "estado_red": d.get("wireStatus"),
+        "autoconsumo_pct": _numero("useRatio"),
+        "ratio_solar_pct": _numero("generationRatio"),
+        "actualizado": d.get("lastUpdateTime"),
+        # que series trae de verdad esta planta
+        "tiene_consumo": d.get("usePower") is not None or d.get("useValue") is not None,
+        "tiene_red": d.get("gridPower") is not None or d.get("gridValue") is not None,
+        "tiene_bateria": (d.get("batterySoc") is not None
+                          or d.get("batteryPower") is not None
+                          or d.get("batteryStatus") is not None),
+    }
 
 
 def resumen() -> dict:

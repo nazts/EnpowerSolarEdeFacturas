@@ -3298,6 +3298,7 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         salida.extend(_deye_listado(vinculos))
         salida.extend(_solarman_listado(vinculos))
         salida.extend(_csi_listado())
+        salida.extend(_solis_listado())
         cache_noor.set(CLAVE_LISTA, salida)
         return JSONResponse({"plantas": salida, "cache": False}, headers={"Cache-Control": "no-store"})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
@@ -3308,6 +3309,15 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
 
+def _solis_listado() -> list[dict]:
+    """Anexa las plantas de SolisCloud. Sin credenciales devuelve []."""
+    try:
+        from . import solis
+        return solis.lista_plantas() if solis.disponible() else []
+    except Exception:  # noqa: BLE001 - API caida: el listado sigue
+        return []
+
+
 def _csi_listado() -> list[dict]:
     """Anexa las plantas de CSI Solar (Canadian Solar SmartEnergy)."""
     try:
@@ -3315,6 +3325,116 @@ def _csi_listado() -> list[dict]:
         return csisolar.lista_plantas()
     except Exception:  # noqa: BLE001 - portal caido: el listado sigue
         return []
+
+
+def _detalle_solis(plant_ref: str) -> JSONResponse:
+    """Ficha de una planta SolisCloud con la forma anidada del resto."""
+    from . import solis
+    try:
+        plantas = solis.lista_plantas()
+    except solis.SolisError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    p = next((x for x in plantas if x["id"] == plant_ref), None)
+    if p is None:
+        return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+
+    try:
+        serie = solis.serie_dia(plant_ref)
+    except Exception:  # noqa: BLE001
+        serie = []
+    try:
+        extra = solis.detalle_planta(plant_ref) or {}
+    except Exception:  # noqa: BLE001
+        extra = {}
+
+    ultimo = serie[-1] if serie else {}
+
+    # misma integracion que CSI: los puntos vienen en kW cada 5 min
+    def _kwh(clave):
+        vals = [x[clave] for x in serie if x.get(clave) is not None]
+        if len(vals) < 2:
+            return None
+        return round(sum(vals) / 12.0, 2)
+
+    kwh_solar = _kwh("pvPower")
+    kwh_consumo = _kwh("consumoPower")
+
+    # solo se ofrecen las series que de verdad traen datos
+    campos = []
+    for clave, nombre, color in (
+        ("pvPower", "Generación solar", "#EA580C"),
+        ("consumoPower", "Consumo", "#2563EB"),
+        ("redPower", "Red", "#7C3AED"),
+        ("bateriaPower", "Batería", "#059669"),
+    ):
+        if any(x.get(clave) is not None for x in serie):
+            campos.append({"campo": clave, "nombre": nombre,
+                           "unidad": "kW", "color": color})
+
+    soc = ultimo.get("soc")
+    if soc is None:
+        soc = next((x.get("soc") for x in reversed(serie) if x.get("soc") is not None), None)
+
+    return JSONResponse({
+        "planta": {
+            "id": p["id"],
+            "nombre": p["nombre"],
+            "proveedor": "solis",
+            "capacidad": p["capacidad"],
+            "direccion": extra.get("address") or p["direccion"],
+            "latitud": _num_o(extra.get("latitude"), p.get("lat")),
+            "longitud": _num_o(extra.get("longitude"), p.get("lon")),
+            "vinculado": False,
+            "nic": None,
+            "contrato_nombre": None,
+            "sin_medidor": not any(x.get("redPower") is not None for x in serie),
+            "soc": round(float(soc), 1) if soc is not None else None,
+        },
+        "home": {
+            "modo": str(extra.get("gridType") or "On-Grid"),
+            "sistema": "Solis",
+            "estado": "en línea" if p.get("estado") == "en_linea" else "desconectado",
+            "equipos": int(_num_o(extra.get("inverterNum"), 1) or 1),
+            "potencia_red": ultimo.get("redPower"),
+            "potencia_bateria": ultimo.get("bateriaPower"),
+            "soc": round(float(soc), 1) if soc is not None else None,
+        },
+        # el front divide pvDayEnergy entre 1000 -> se manda en Wh
+        "energia": {
+            "pvPower": ultimo.get("pvPower"),
+            "loadPower": ultimo.get("consumoPower"),
+            "pvDayEnergy": float(p.get("energia_hoy") or 0) * 1000,
+            "pvTotalEnergy": p.get("energia_total"),
+        },
+        "alarmas": [],
+        "dispositivos": [],
+        "flujo": {
+            "solar": {"w": ultimo.get("pvPower"),
+                      "kwh": p.get("energia_hoy") or kwh_solar},
+            "consumo": {"w": ultimo.get("consumoPower"), "kwh": kwh_consumo},
+            "red": ({"w": ultimo.get("redPower"), "kwh": _kwh("redPower")}
+                    if ultimo.get("redPower") is not None else None),
+            "bateria": ({"w": ultimo.get("bateriaPower"),
+                         "kwh": _kwh("bateriaPower"), "soc": soc}
+                        if ultimo.get("bateriaPower") is not None else None),
+        },
+        "campos_curva": campos,
+        "es_solo_generacion": bool(campos) and len(campos) == 1,
+    })
+
+
+def _num_o(*vals):
+    """Primer valor convertible a numero (recorre en orden)."""
+    for v in vals:
+        try:
+            if v is None or v == "":
+                continue
+            f = float(v)
+            if f == f:
+                return f
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 def _detalle_csi(plant_ref: str) -> JSONResponse:
@@ -3481,9 +3601,8 @@ def _detalle_livoltek(site_id_txt: str, request: Request) -> JSONResponse:
 def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
     """Detalle de una planta Deye, en el formato del monitoreo.
 
-    El portal solo expone por API las cifras del día y el acumulado; el detalle
-    de inversores y la curva por 5 min quedan para cuando se conozcan sus
-    parametros exactos.
+    El flujo en vivo (consumo, red, bateria y SOC) sale de
+    `/maintain-s/fast/system/{id}`, el mismo endpoint que usa el portal.
     """
     from . import deye
     try:
@@ -3497,6 +3616,21 @@ def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
     p = next((x for x in plantas if int(x["id"]) == site_id), None)
     if p is None:
         return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+
+    # flujo real: consumo, red, bateria y SOC. Si la planta no tiene bateria
+    # o medidor esos campos llegan en None y la vista lo indica.
+    try:
+        flujo = deye.flujo_energia(site_id) or {}
+    except Exception:  # noqa: BLE001 - el detalle sigue con la generacion
+        flujo = {}
+
+    bat_kw = flujo.get("bateria_kw")
+    soc = flujo.get("soc")
+    tiene_bat = flujo.get("tiene_bateria")
+    consumo_kw = flujo.get("consumo_kw")
+    if consumo_kw is None:
+        consumo_kw = p.get("consumo_kw")
+
     return JSONResponse({
         "planta": {"id": f"dy{site_id}", "site_id": site_id,
                    "nombre": p["nombre"], "direccion": p.get("direccion") or "",
@@ -3504,20 +3638,31 @@ def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
                    "capacidad": p.get("capacidad_kwp"),
                    "sistema": p.get("tipo"), "proveedor": "deye",
                    "vinculado": False, "nic": None, "contrato_nombre": None},
-        "energia": {"pvPower": p.get("pvPower"),
+        "energia": {"pvPower": flujo.get("solar_kw", p.get("pvPower")),
                     "pvDayEnergy": (round(p["dia_kwh"] * 1000, 1)
                                     if p.get("dia_kwh") is not None else None),
                     "pvTotalEnergy": (round(p["total_mwh"] * 1000, 1)
                                       if p.get("total_mwh") is not None else None),
-                    "loadPower": None, "gridPower": None, "batPower": None},
-        "home": {"modo": None, "sistema": p.get("tipo"), "equipos": None,
+                    "loadPower": consumo_kw,
+                    "gridPower": flujo.get("red_kw"),
+                    "batPower": bat_kw},
+        "home": {"modo": flujo.get("estado_bateria"),
+                 "sistema": p.get("tipo"), "equipos": None,
                  "clima": None,
                  "estado": "en línea" if p.get("en_linea") else "fuera de línea",
-                 "soc": None, "potencia_bateria": None, "voltaje_bateria": None,
-                 "potencia_red": None, "actualizado": p.get("actualizado"),
-                 "modelo": None},
+                 "soc": soc,
+                 "potencia_bateria": bat_kw,
+                 "voltaje_bateria": flujo.get("voltaje_bateria"),
+                 "potencia_red": flujo.get("red_kw"),
+                 "actualizado": flujo.get("actualizado") or p.get("actualizado"),
+                 "modelo": None,
+                 "tiene_bateria": tiene_bat,
+                 "consumo_kw": consumo_kw,
+                 "autoconsumo_pct": flujo.get("autoconsumo_pct"),
+                 "carga_kwh": flujo.get("carga_kwh"),
+                 "descarga_kwh": flujo.get("descarga_kwh")},
         "resumen": {"pvElectrical": p.get("dia_kwh")},
-        "flujo": None, "dispositivos": [], "series": {}, "alarmas": [],
+        "flujo": flujo or None, "dispositivos": [], "series": {}, "alarmas": [],
         "proveedor": "deye",
     }, headers={"Cache-Control": "no-store, must-revalidate"})
 
@@ -3602,6 +3747,8 @@ def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
         return _detalle_deye(plant_ref[2:], request)
     if plant_ref.startswith("cs"):
         return _detalle_csi(plant_ref)
+    if plant_ref.startswith("so"):
+        return _detalle_solis(plant_ref)
     if plant_ref.startswith("sl"):
         return _detalle_solarman(plant_ref[2:], request)
     try:
@@ -3799,6 +3946,18 @@ def api_monitoreo_energia(plant_id: str, request: Request,
         return JSONResponse({"energia": {"dia": pl.get("energia_hoy"),
                                          "total": pl.get("energia_total")},
                              "proveedor": "csi"})
+    if str(plant_id).startswith("so"):
+        try:
+            from . import solis
+            pl = next((x for x in solis.lista_plantas()
+                       if x["id"] == str(plant_id)), None)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        if pl is None:
+            return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+        return JSONResponse({"energia": {"dia": pl.get("energia_hoy"),
+                                         "total": pl.get("energia_total")},
+                             "proveedor": "solis"})
     if str(plant_id).startswith("sl"):
         ref = str(plant_id)[2:]
         try:
@@ -4389,6 +4548,27 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                               "unidad": "kW", "color": "#7C3AED"})
         return JSONResponse({"serie": serie, "campos": campos_cs,
                              "proveedor": "csi"})
+    if str(plant_id).startswith("so"):
+        try:
+            from . import solis
+            serie = solis.serie_dia(str(plant_id))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+
+        def _hay_so(campo):
+            return any(x.get(campo) is not None for x in serie)
+        campos_so = []
+        for clave, nombre, color in (
+            ("pvPower", "Generación solar", "#EA580C"),
+            ("consumoPower", "Consumo", "#2563EB"),
+            ("redPower", "Red", "#7C3AED"),
+            ("bateriaPower", "Batería", "#059669"),
+        ):
+            if _hay_so(clave):
+                campos_so.append({"campo": clave, "nombre": nombre,
+                                  "unidad": "kW", "color": color})
+        return JSONResponse({"serie": serie, "campos": campos_so,
+                             "proveedor": "solis"})
     if str(plant_id).startswith("sl"):
         try:
             from . import solarman
