@@ -7,7 +7,7 @@ import re
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -1860,6 +1860,46 @@ def inversion_detalle(request: Request, pid: int):
         "activo": "inversiones", "p": proy, "partidas": partidas,
         "tasa": tasa, "rubros": db.RUBROS_INVERSION, "estados": db.ESTADOS_PROYECTO,
     })
+
+
+def _proyecto_para_pdf(conn, pid: int) -> dict | None:
+    """Proyecto con sus partidas y por_rubro listos para el PDF."""
+    p = db.obtener_proyecto_inversion(conn, pid)
+    if not p:
+        return None
+    p["partidas"] = [dict(x) for x in db.partidas_proyecto(conn, pid)]
+    return p
+
+
+@app.get("/inversiones.pdf")
+def inversiones_pdf(request: Request):
+    """Todos los proyectos en un solo PDF, uno por hoja."""
+    requiere_modulo(request, "inversiones")
+    from . import inversion_pdf
+    with db.sesion() as conn:
+        proyectos = [_proyecto_para_pdf(conn, x["id"])
+                     for x in db.lista_proyectos_inversion(conn)]
+    if not proyectos:
+        raise HTTPException(404, "No hay proyectos de inversion")
+    pdf = inversion_pdf.generar([p for p in proyectos if p])
+    nombre = f"inversion_y_ganancia_{date.today():%Y-%m-%d}.pdf"
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{nombre}"'})
+
+
+@app.get("/inversiones/pdf/{pid}")
+def inversion_pdf_uno(request: Request, pid: int):
+    """PDF de un solo proyecto."""
+    requiere_modulo(request, "inversiones")
+    from . import inversion_pdf
+    with db.sesion() as conn:
+        p = _proyecto_para_pdf(conn, pid)
+    if not p:
+        raise HTTPException(404, "Proyecto no encontrado")
+    pdf = inversion_pdf.generar([p])
+    codigo = str(p.get("codigo") or pid).replace("/", "-")
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{codigo}_inversion.pdf"'})
 
 
 @app.post("/inversiones/{pid}/partidas")

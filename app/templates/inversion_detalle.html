@@ -74,6 +74,9 @@
     {% elif p.estado_cobro == 'Sin venta' %}<span class="pildora">Sin venta</span>
     {% else %}<span class="pildora">Sin cobrar</span>{% endif %}
     <a class="btn" href="/inversiones"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver</a>
+    <a class="btn" href="/inversiones/pdf/{{ p.id }}" target="_blank" rel="noopener"
+       title="Reporte financiero en PDF sobre la plantilla de la empresa">
+      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF de este proyecto</a>
     {% set u = request.state.usuario if request and request.state else None %}
     {% if u and u.puede_editar('inversiones') %}
     <form method="post" action="/inversiones/{{ p.id }}/eliminar"
