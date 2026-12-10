@@ -36,3 +36,5 @@ credenciales_usuarios.txt
 # firmas y sellos subidos desde el panel (viven en el servidor)
 app/static/firmas/*
 !app/static/firmas/.gitkeep
+data/csi_tk.txt
+data/csi_plantas.json

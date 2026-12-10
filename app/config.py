@@ -52,6 +52,12 @@ SOLARMAN_BASE = os.environ.get("SOLARMAN_BASE", "https://globalpro.solarmanpv.co
 DEYE_BASE = os.environ.get("DEYE_BASE", "https://us1.deyecloud.com")
 LIVOLTEK_CLAVE = os.environ.get("LIVOLTEK_CLAVE", "")
 
+# CSI Solar / Canadian Solar SmartEnergy (region Internacional)
+CSI_USUARIO = os.environ.get("CSI_USUARIO", "")
+CSI_CLAVE = os.environ.get("CSI_CLAVE", "")
+# alternativa a usuario/clave: el token de localStorage del portal
+CSI_TOKEN = os.environ.get("CSI_TOKEN", "")
+
 # Base de datos: si DATABASE_URL apunta a Postgres (Supabase) se usa esa;
 # si no, el SQLite local de siempre.
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()

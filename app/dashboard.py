@@ -3257,6 +3257,7 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         salida.extend(_livoltek_listado(vinculos))
         salida.extend(_deye_listado(vinculos))
         salida.extend(_solarman_listado(vinculos))
+        salida.extend(_csi_listado())
         cache_noor.set(CLAVE_LISTA, salida)
         return JSONResponse({"plantas": salida, "cache": False}, headers={"Cache-Control": "no-store"})
     except Exception as exc:  # noqa: BLE001 - API Noor caída
@@ -3265,6 +3266,91 @@ def api_monitoreo_plantas(request: Request, refrescar: int = 0) -> JSONResponse:
         if viejo is not None:
             return JSONResponse({"plantas": viejo, "cache": True, "aviso": str(exc)}, headers={"Cache-Control": "no-store"})
         return JSONResponse({"error": str(exc)}, status_code=502)
+
+
+def _csi_listado() -> list[dict]:
+    """Anexa las plantas de CSI Solar (Canadian Solar SmartEnergy)."""
+    try:
+        from . import csisolar
+        return csisolar.lista_plantas()
+    except Exception:  # noqa: BLE001 - portal caido: el listado sigue
+        return []
+
+
+def _detalle_csi(plant_ref: str) -> JSONResponse:
+    """Ficha de una planta CSI con la MISMA forma anidada que las demas.
+
+    El front lee `d.planta.nombre` y `d.home`, no campos planos. Esta
+    cartera son inversores sin medidor: solo solar y consumo.
+    """
+    from . import csisolar
+    try:
+        plantas = csisolar.lista_plantas()
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": str(exc)}, status_code=502)
+    p = next((x for x in plantas if x["id"] == plant_ref), None)
+    if p is None:
+        return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+
+    try:
+        serie = csisolar.serie_dia(plant_ref)
+    except Exception:  # noqa: BLE001
+        serie = []
+    try:
+        extra = csisolar.detalle_planta(plant_ref)
+    except Exception:  # noqa: BLE001
+        extra = {}
+
+    ultimo = serie[-1] if serie else {}
+    en_linea = p.get("estado") == "en_linea"
+    campos = []
+    if any(x.get("pvPower") is not None for x in serie):
+        campos.append({"campo": "pvPower", "nombre": "Generación solar",
+                       "unidad": "kW", "color": "#EA580C"})
+    if any(x.get("consumoPower") is not None for x in serie):
+        campos.append({"campo": "consumoPower", "nombre": "Consumo",
+                       "unidad": "kW", "color": "#2563EB"})
+
+    return JSONResponse({
+        "planta": {
+            "id": p["id"],
+            "nombre": p["nombre"],
+            "proveedor": "csi",
+            "capacidad": p["capacidad"],
+            "direccion": extra.get("direccion") or p["direccion"],
+            "latitud": extra.get("lat", p.get("lat")),
+            "longitud": extra.get("lon", p.get("lon")),
+            "vinculado": False,
+            "nic": None,
+            "contrato_nombre": None,
+            "sin_medidor": True,
+            # CSI no expone SOC en su API
+            "soc": None,
+        },
+        "home": {
+            "modo": "On-Grid" if not p.get("sin_medidor") else "On-Grid",
+            "sistema": "CSI Solar",
+            "estado": "en línea" if en_linea else "desconectado",
+            "equipos": 1,
+        },
+        # el front divide pvDayEnergy entre 1000 -> se manda en Wh
+        "energia": {
+            "pvPower": ultimo.get("pvPower"),
+            "loadPower": ultimo.get("consumoPower"),
+            "pvDayEnergy": (float(p.get("energia_hoy") or 0) * 1000),
+            "pvTotalEnergy": p.get("energia_total"),
+        },
+        "alarmas": [],
+        "dispositivos": [],
+        "flujo": {
+            "solar": {"w": ultimo.get("pvPower"), "kwh": p.get("energia_hoy")},
+            "consumo": {"w": ultimo.get("consumoPower"), "kwh": None},
+            "red": None,
+            "bateria": None,
+        },
+        "campos_curva": campos,
+        "es_solo_generacion": False,
+    })
 
 
 def _detalle_livoltek(site_id_txt: str, request: Request) -> JSONResponse:
@@ -3455,6 +3541,8 @@ def api_monitoreo_planta(plant_ref: str, request: Request) -> JSONResponse:
         return _detalle_livoltek(plant_ref[2:], request)
     if plant_ref.startswith("dy"):
         return _detalle_deye(plant_ref[2:], request)
+    if plant_ref.startswith("cs"):
+        return _detalle_csi(plant_ref)
     if plant_ref.startswith("sl"):
         return _detalle_solarman(plant_ref[2:], request)
     try:
@@ -3640,6 +3728,18 @@ def api_monitoreo_energia(plant_id: str, request: Request,
     if str(plant_id).startswith("lv"):
         return _livoltek_energia(str(plant_id)[2:],
                                  request.query_params.get("periodo", "today"))
+    if str(plant_id).startswith("cs"):
+        try:
+            from . import csisolar
+            pl = next((x for x in csisolar.lista_plantas()
+                       if x["id"] == str(plant_id)), None)
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        if pl is None:
+            return JSONResponse({"error": "Planta no encontrada"}, status_code=404)
+        return JSONResponse({"energia": {"dia": pl.get("energia_hoy"),
+                                         "total": pl.get("energia_total")},
+                             "proveedor": "csi"})
     if str(plant_id).startswith("sl"):
         ref = str(plant_id)[2:]
         try:
@@ -4206,6 +4306,30 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
     if str(plant_id).startswith("lv"):
         return _livoltek_chart(str(plant_id)[2:],
                                request.query_params.get("periodo", "today"), request)
+    if str(plant_id).startswith("cs"):
+        try:
+            from . import csisolar
+            serie = csisolar.serie_dia(str(plant_id))
+        except Exception as exc:  # noqa: BLE001
+            return JSONResponse({"error": str(exc)}, status_code=502)
+
+        def _hay_cs(campo):
+            return any(x.get(campo) is not None for x in serie)
+        campos_cs = []
+        if _hay_cs("pvPower"):
+            campos_cs.append({"campo": "pvPower", "nombre": "Generación solar",
+                              "unidad": "kW", "color": "#EA580C"})
+        if _hay_cs("consumoPower"):
+            campos_cs.append({"campo": "consumoPower", "nombre": "Consumo",
+                              "unidad": "kW", "color": "#2563EB"})
+        if _hay_cs("redPower"):
+            campos_cs.append({"campo": "redPower", "nombre": "Red",
+                              "unidad": "kW", "color": "#2CA089"})
+        if _hay_cs("bateriaPower"):
+            campos_cs.append({"campo": "bateriaPower", "nombre": "Batería",
+                              "unidad": "kW", "color": "#7C3AED"})
+        return JSONResponse({"serie": serie, "campos": campos_cs,
+                             "proveedor": "csi"})
     if str(plant_id).startswith("sl"):
         try:
             from . import solarman
