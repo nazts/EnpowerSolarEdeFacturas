@@ -3,7 +3,7 @@
 {% block estilos %}<style>
   [hidden]{display:none!important}
   /* ===== layout estilo Monitoreo Solar: columna única 1320px, gap 20px ===== */
-  .mn-wrap{max-width:1320px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:20px}
+  .mn-wrap{position:relative;min-height:calc(100vh - 120px);max-width:1320px;margin:0 auto;padding:24px 20px 40px;display:flex;flex-direction:column;gap:20px}
   .mn-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0;border:0;background:none;border-radius:0}
   .mn-head h1{margin:0;font-size:20px}
   .mn-head h1 span{color:var(--accent)}
@@ -275,7 +275,9 @@
      Al entrar al modulo se consultan 6 portales y tarda; sin esto se ve un
      hueco gris y parece que no hay plantas. Tapa todo hasta que el listado
      llega: si viene de cache se quita enseguida, si no espera a los datos. */
-  #mnSplash{position:fixed;inset:0;z-index:80;display:grid;place-items:center;
+  /* absolute (no fixed): cubre SOLO el area del modulo dentro de main#principal,
+     asi el menu lateral queda usable mientras carga */
+  #mnSplash{position:absolute;inset:0;z-index:60;display:grid;place-items:center;
     background:var(--bg);transition:opacity .35s ease,visibility .35s ease}
   #mnSplash.fuera{opacity:0;visibility:hidden;pointer-events:none}
   #mnSplash .caja{display:flex;flex-direction:column;align-items:center;
@@ -1160,7 +1162,16 @@
     fetch(q, opts).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
       if (id !== plantaActual || p !== periodoActual) return;
-      pintarCurva(d.serie || [], d.campos || [], p);
+      // serie vacia != error: hay plantas cuyo portal no guarda curva.
+      // Sin este aviso la tarjeta quedaba en blanco y parecia atascada.
+      var serie = d.serie || [];
+      if (!serie.length){
+        var cuando = ({today:'hoy', week:'esta semana', month:'este mes', year:'este año'})[p] || 'este periodo';
+        curvaMsg('Sin curva de producción ' + cuando +
+                 '. El portal del inversor no tiene datos guardados para esta planta.');
+        return;
+      }
+      pintarCurva(serie, d.campos || [], p);
     }).catch(function(err){
       if (err && err.name === 'AbortError') return;   // la reemplazó otra petición
       if (id === plantaActual && p === periodoActual) curvaMsg('No se pudo cargar la curva de producción.');

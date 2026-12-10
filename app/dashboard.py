@@ -3343,6 +3343,18 @@ def _detalle_csi(plant_ref: str) -> JSONResponse:
 
     ultimo = serie[-1] if serie else {}
     en_linea = p.get("estado") == "en_linea"
+
+    # El portal no expone el kWh de consumo: se integra la curva.
+    # OJO: la API de CSI entrega las potencias ya en kW (no en W como
+    # Solarman), y cada punto es a 5 min -> 1 punto = 1/12 de hora.
+    def _kwh(clave):
+        vals = [x[clave] for x in serie if x.get(clave) is not None]
+        if len(vals) < 2:
+            return None
+        return round(sum(vals) / 12.0, 2)
+
+    kwh_solar = _kwh("pvPower")
+    kwh_consumo = _kwh("consumoPower")
     campos = []
     if any(x.get("pvPower") is not None for x in serie):
         campos.append({"campo": "pvPower", "nombre": "Generación solar",
@@ -3367,11 +3379,16 @@ def _detalle_csi(plant_ref: str) -> JSONResponse:
             # CSI no expone SOC en su API
             "soc": None,
         },
+        # el front lee potencia_red / potencia_bateria / soc de `home`
+        # (pintarFlujo), no del bloque flujo: sin esto el diagrama sale vacio
         "home": {
-            "modo": "On-Grid" if not p.get("sin_medidor") else "On-Grid",
+            "modo": "On-Grid",
             "sistema": "CSI Solar",
             "estado": "en línea" if en_linea else "desconectado",
             "equipos": 1,
+            "potencia_red": ultimo.get("redPower"),
+            "potencia_bateria": ultimo.get("bateriaPower"),
+            "soc": None,   # CSI no expone SOC en su API
         },
         # el front divide pvDayEnergy entre 1000 -> se manda en Wh
         "energia": {
@@ -3383,13 +3400,15 @@ def _detalle_csi(plant_ref: str) -> JSONResponse:
         "alarmas": [],
         "dispositivos": [],
         "flujo": {
-            "solar": {"w": ultimo.get("pvPower"), "kwh": p.get("energia_hoy")},
-            "consumo": {"w": ultimo.get("consumoPower"), "kwh": None},
+            # el solar usa el acumulado oficial del portal; el consumo se
+            # integra porque CSI no lo publica como total del dia
+            "solar": {"w": ultimo.get("pvPower"), "kwh": p.get("energia_hoy") or kwh_solar},
+            "consumo": {"w": ultimo.get("consumoPower"), "kwh": kwh_consumo},
             "red": None,
             "bateria": None,
         },
         "campos_curva": campos,
-        "es_solo_generacion": False,
+        "es_solo_generacion": bool(campos) and len(campos) == 1,
     })
 
 
