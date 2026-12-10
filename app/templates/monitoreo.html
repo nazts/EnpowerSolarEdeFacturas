@@ -271,6 +271,40 @@
   .mn-ring b i{font-size:13px;margin-left:1px}
   @media (max-width:900px){.mn-g6{grid-template-columns:1fr 1fr}.mn-col-flow,.mn-col-side{flex:1 1 100%}}
   @media (max-width:600px){.mn-wrap{padding:16px}.mn-g6,.mn-g3{grid-template-columns:1fr}.mn-periodos{width:100%}.mn-periodos button{flex:1 1 auto;min-width:0}.mn-galaxia{padding:16px}.mn-panel{padding:16px}.mn-live .k{flex:1 1 100%}}
+  /* ---------- splash de carga inicial ----------
+     Al entrar al modulo se consultan 6 portales y tarda; sin esto se ve un
+     hueco gris y parece que no hay plantas. Tapa todo hasta que el listado
+     llega: si viene de cache se quita enseguida, si no espera a los datos. */
+  #mnSplash{position:fixed;inset:0;z-index:80;display:grid;place-items:center;
+    background:var(--bg);transition:opacity .35s ease,visibility .35s ease}
+  #mnSplash.fuera{opacity:0;visibility:hidden;pointer-events:none}
+  #mnSplash .caja{display:flex;flex-direction:column;align-items:center;
+    gap:18px;text-align:center;padding:24px}
+  #mnSplash .rayo{width:64px;height:64px;display:grid;place-items:center;
+    animation:mnsPulso 1.6s ease-in-out infinite}
+  #mnSplash .rayo svg{width:100%;height:100%}
+  #mnSplash .marca{font-family:var(--font-txt);font-weight:600;letter-spacing:.5px;
+    font-size:17px;color:var(--txt)}
+  #mnSplash .marca b{color:var(--sun);font-weight:600}
+  #mnSplash .sub{font-family:var(--font-txt);font-size:12px;color:var(--muted);
+    letter-spacing:.3px;margin-top:-10px}
+  /* barra que avanza sola: no conocemos el total de plantas de antemano */
+  #mnSplash .barra{width:220px;height:4px;border-radius:99px;overflow:hidden;
+    background:var(--line);position:relative}
+  #mnSplash .barra i{position:absolute;inset:0 auto 0 0;width:38%;border-radius:99px;
+    background:linear-gradient(90deg,var(--brand),var(--sun));
+    animation:mnsBarra 1.25s ease-in-out infinite}
+  #mnSplash .txt{font-family:var(--font-num);font-size:12px;color:var(--muted);
+    letter-spacing:.4px;min-height:16px}
+  @keyframes mnsPulso{0%,100%{transform:scale(1);opacity:.9}
+    50%{transform:scale(1.08);opacity:1}}
+  @keyframes mnsBarra{0%{left:-38%}100%{left:100%}}
+  @media(prefers-reduced-motion:reduce){
+    #mnSplash .rayo,#mnSplash .barra i{animation:none}
+    #mnSplash .barra i{width:100%;left:0}
+  }
+
+
 </style>{% endblock %}
 
 {% block contenido %}
@@ -289,6 +323,23 @@
     </div>
   </div>
 
+  <!-- splash mientras llega el listado -->
+  <div id="mnSplash" role="status" aria-live="polite" aria-label="Cargando plantas">
+    <div class="caja">
+      <div class="rayo" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none">
+          <path d="M28 3 12 27h11l-3 18 18-25H26l2-17Z"
+                fill="#BB894C" stroke="#26412D" stroke-width="1.6"
+                stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="marca">ENPOWER <b>SOLAR</b></div>
+      <div class="sub">CARGANDO PLANTAS</div>
+      <div class="barra"><i></i></div>
+      <div class="txt" id="mnSplashTxt">Conectando con los portales…</div>
+    </div>
+  </div>
+
   <!-- vista lista -->
   <div id="mnLista">
     <div class="mn-buscar">
@@ -302,7 +353,8 @@
     </div>
     <!-- filtro por portal de origen -->
     <div class="mn-chips" id="mnChips"></div>
-    <div class="mn-grid" id="mnGrid"></div>
+    <!-- nace oculta: el splash tapa, y asi no se ven tarjetas vacias -->
+    <div class="mn-grid" id="mnGrid" hidden></div>
   </div>
 
   <!-- vista detalle -->
@@ -617,6 +669,22 @@
     });
   }
 
+  /* quita el splash y deja ver el modulo. Solo se hace una vez. */
+  var splashQuitado = false;
+  function quitarSplash(){
+    if (splashQuitado) return;
+    var sp = document.getElementById('mnSplash');
+    if (!sp) { splashQuitado = true; return; }
+    splashQuitado = true;
+    sp.classList.add('fuera');
+    // se saca del layout al terminar la transicion (evita que quede encima)
+    setTimeout(function(){ if (sp.parentNode) sp.parentNode.removeChild(sp); }, 420);
+  }
+  function textoSplash(t){
+    var el = document.getElementById('mnSplashTxt');
+    if (el && !splashQuitado) el.textContent = t;
+  }
+
   var listaAbort = null, listaPintada = false;
   function fetchLista(){
     if (listaAbort) listaAbort.abort();
@@ -626,8 +694,11 @@
       .then(function(d){
         if (d.error) throw new Error(d.error);
         pintarLista(d.plantas);
+        var grid = document.getElementById('mnGrid');
+        if (grid) grid.hidden = false;
         listaPintada = true;
         setEstado(true, d.plantas.length + ' plantas');
+        quitarSplash();
         // si vino de caché, se actualiza en segundo plano sin tapar lo que ya
         // se está viendo (antes el usuario esperaba «Conectando…» en cada vuelta)
         if (d.cache) refrescarLista();
@@ -641,6 +712,8 @@
         var msg = (e && e.message && e.message !== 'Failed to fetch') ? e.message : 'Sin conexión al monitoreo';
         setEstado(false, msg);
         $('#mnGrid').innerHTML = '<div class="mn-vacio">' + esc(msg) + '</div>';
+        // sin splash el usuario ve el aviso; con el splash puesto parecia colgado
+        quitarSplash();
       });
   }
   // pide la versión fresca a Noor sin parpadeo: la lista vieja sigue en pantalla
@@ -1754,6 +1827,11 @@
       }
     });
   })();
+
+  // el splash ya esta en pantalla: se avisa por que se demora (6 portales)
+  textoSplash('Consultando Weco, Livoltek, Deye, Canadian y CSI Solar…');
+  setTimeout(function(){ textoSplash('Las carteras grandes tardan unos segundos más…'); }, 6000);
+  setTimeout(function(){ textoSplash('Casi listo…'); }, 20000);
 
   fetchLista();
   timerLista = setInterval(refrescarLista, 10000);
