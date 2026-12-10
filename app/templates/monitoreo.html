@@ -133,6 +133,7 @@
     padding:2px 7px;border-radius:5px;white-space:nowrap}
   .mn-prov.wc{background:rgba(47,158,68,.13);color:#2F9E44;border:1px solid rgba(47,158,68,.3)}
   .mn-prov.lv{background:rgba(37,99,235,.13);color:#2563EB;border:1px solid rgba(37,99,235,.3)}
+  .mn-prov.so{background:rgba(180,83,9,.13);color:#B45309;border:1px solid rgba(180,83,9,.3)}
   .mn-prov.dy{background:rgba(147,51,234,.13);color:#9333EA;border:1px solid rgba(147,51,234,.3)}
   .mn-prov.sl{background:rgba(234,88,12,.13);color:#EA580C;border:1px solid rgba(234,88,12,.3)}
   .mn-prov.dp{background:rgba(190,24,93,.13);color:#BE185D;border:1px solid rgba(190,24,93,.3)}
@@ -495,7 +496,8 @@
     { k: 'deye',     t: 'Deye Cloud', c: '#9333EA' },
     { k: 'canadian', t: 'Canadian',   c: '#EA580C' },
     { k: 'deyepv',   t: 'Deye PV',    c: '#BE185D' },
-    { k: 'csi',      t: 'CSI Solar',  c: '#0E7490' }
+    { k: 'csi',      t: 'CSI Solar',  c: '#0E7490' },
+    { k: 'solis',    t: 'Solis',      c: '#B45309' }
   ];
 
   function pintarChips(){
@@ -559,6 +561,8 @@
       return '<span class="mn-prov cs" title="Canadian Solar SmartEnergy (Internacional)">CSI Solar</span>';
     if (prov === 'solarman')
       return '<span class="mn-prov sl" title="Planta del portal Solarman">Solarman</span>';
+    if (prov === 'solis')
+      return '<span class="mn-prov so" title="Planta del portal SolisCloud">Solis</span>';
     return '<span class="mn-prov wc" title="Planta del portal Weco">Weco</span>';
   }
 
@@ -1178,6 +1182,9 @@
     });
   }
   var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower'];
+  // vistas agregadas por dia/mes (kWh): las usan los proveedores que no
+  // publican curva cada 5 min, como Deye en Mes y Año
+  var CAMPOS_ENERGIA = ['pvEnergy','consumoEnergy','bateriaCharge','bateriaDischarge'];
   // ejes secundarios: no se pueden mezclar V/A/% con kW en un solo eje
   var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent','pvEnergy'];
   var curvaDatos = null;
@@ -1227,7 +1234,7 @@
     return clavesPeriodo(p).map(function(k){
       var g = grupos[k] || { pts: [] };
       var valores = {};
-      CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).forEach(function(c){
+      CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).concat(CAMPOS_ENERGIA).forEach(function(c){
         var sum = 0, n = 0;
         g.pts.forEach(function(pt){ if (pt[c] != null && !isNaN(pt[c])){ sum += Number(pt[c]); n++; } });
         valores[c] = n ? sum/n : null;
@@ -1264,7 +1271,7 @@
     var ocultos = (curvaDatos && curvaDatos.ocultos) || {};
     // ---- un eje Y por unidad visible: así cada parámetro tiene su propia escala ----
     // `ocultos` está indexado por la CLAVE del campo ('soc'), no por el nombre.
-    var visibles = CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).filter(function(c){ return !ocultos[c]; });
+    var visibles = CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).concat(CAMPOS_ENERGIA).filter(function(c){ return !ocultos[c]; });
     var unidades = [];
     visibles.forEach(function(c){
       var u = (metaDe(c).unidad || '');
@@ -1278,7 +1285,7 @@
     }
     // la leyenda es HTML propia, no la de ECharts: una serie oculta simplemente
     // NO se crea, así desaparece la línea y su eje Y se recalcula solo
-    CAMPOS_POTENCIA.forEach(function(c){
+    CAMPOS_POTENCIA.concat(CAMPOS_ENERGIA).forEach(function(c){
       if (ocultos[c]) return;
       var meta = metaDe(c);
       var col = meta.color;

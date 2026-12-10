@@ -232,6 +232,31 @@ def serie_dia(site_id: int | str) -> list[dict]:
     return [porClave[k] for k in sorted(porClave)]
 
 
+def historico_year(site_id: int | str, anio: int) -> list[dict]:
+    """Totales por mes del anio indicado."""
+    d = _get(f"/maintain-s/history/power/{int(site_id)}/stats/year",
+             {"stationId": int(site_id), "year": int(anio)})
+    filas = d.get("records") or []
+    salida = []
+    for r in filas:
+        mes = int(r.get("month") or 0)
+        if not mes:
+            continue
+        salida.append({
+            "mes": mes,
+            "clave": f"{int(r.get('year', anio)):04d}-{mes:02d}",
+            "solar_kwh": r.get("generationValue"),
+            "consumo_kwh": r.get("useValue"),
+            "red_kwh": r.get("gridValue"),
+            "compra_kwh": r.get("buyValue"),
+            "carga_kwh": r.get("chargeValue"),
+            "descarga_kwh": r.get("dischargeValue"),
+            "autoconsumo_pct": r.get("useRatio"),
+            "ratio_solar_pct": r.get("generationRatio"),
+        })
+    return salida
+
+
 def resumen() -> dict:
     """Totales de la cuenta: potencia, capacidad y producción."""
     d = _post("/maintain-s/operating/station/generation/summary", {})

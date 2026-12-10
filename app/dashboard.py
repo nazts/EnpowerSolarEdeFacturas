@@ -4638,9 +4638,36 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
     if str(plant_id).startswith("dy"):
         try:
             from . import deye
-            # el portal solo publica la curva de generacion por intervalo;
-            # consumo/red/bateria llegan como total del dia, no como serie
-            serie = deye.serie_dia(int(str(plant_id)[2:]))
+            sid = int(str(plant_id)[2:])
+            serie: list[dict] = []
+            if periodo in ("today", "week"):
+                # el portal solo publica la curva por intervalo del dia en curso
+                serie = deye.serie_dia(sid)
+            elif periodo == "month":
+                # un punto por dia del mes en curso
+                hoy = date.today()
+                for x in deye.historico_dias(sid, hoy.year, hoy.month):
+                    serie.append({
+                        "time": x["fecha"],
+                        "pvPower": (round(float(x["solar_kwh"]) / 24.0, 3)
+                                    if x.get("solar_kwh") is not None else None),
+                        "pvEnergy": x.get("solar_kwh"),
+                        "consumoEnergy": x.get("consumo_kwh"),
+                        "bateriaCharge": x.get("carga_kwh"),
+                        "bateriaDischarge": x.get("descarga_kwh"),
+                    })
+            elif periodo == "year":
+                anio_sel = anio or date.today().year
+                for x in deye.historico_year(sid, anio_sel):
+                    serie.append({
+                        "time": x["clave"],
+                        "pvPower": (round(float(x["solar_kwh"]) / 720.0, 3)
+                                    if x.get("solar_kwh") is not None else None),
+                        "pvEnergy": x.get("solar_kwh"),
+                        "consumoEnergy": x.get("consumo_kwh"),
+                        "bateriaCharge": x.get("carga_kwh"),
+                        "bateriaDischarge": x.get("descarga_kwh"),
+                    })
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({"error": str(exc)}, status_code=502)
 
@@ -4659,6 +4686,19 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
         if _hay_dy("bateriaPower"):
             campos.append({"campo": "bateriaPower", "nombre": "Batería",
                            "unidad": "kW", "color": "#7C3AED"})
+        # vistas agregadas: energia del dia/mes en kWh
+        if _hay_dy("pvEnergy"):
+            campos.append({"campo": "pvEnergy", "nombre": "Generación",
+                           "unidad": "kWh", "color": "#9333EA"})
+        if _hay_dy("consumoEnergy"):
+            campos.append({"campo": "consumoEnergy", "nombre": "Consumo",
+                           "unidad": "kWh", "color": "#2563EB"})
+        if _hay_dy("bateriaCharge"):
+            campos.append({"campo": "bateriaCharge", "nombre": "Carga batería",
+                           "unidad": "kWh", "color": "#059669"})
+        if _hay_dy("bateriaDischarge"):
+            campos.append({"campo": "bateriaDischarge", "nombre": "Descarga batería",
+                           "unidad": "kWh", "color": "#7C3AED"})
         if not campos:
             campos.append({"campo": "pvPower", "nombre": "Generación solar",
                            "unidad": "kW", "color": "#9333EA"})
