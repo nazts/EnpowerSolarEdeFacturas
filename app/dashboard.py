@@ -3065,6 +3065,15 @@ def _deye_listado(vinculos: dict) -> list[dict]:
         if sid is None:          # sin id no se puede abrir el detalle
             continue
         vin = vinculos.get(f"dy{sid}") or (None, None)
+        # consumo y SOC salen del flujo en vivo; si el portal no responde
+        # para esta planta se deja en None y la tarjeta muestra "sin dato"
+        try:
+            flujo = deye.flujo_energia(sid) or {}
+        except Exception:  # noqa: BLE001
+            flujo = {}
+        consumo_kwh = flujo.get("consumo_kwh")
+        if consumo_kwh is None:
+            consumo_kwh = p.get("consumo_dia_kwh")
         salida.append({
             "id": f"dy{sid}",
             "site_id": sid,
@@ -3073,8 +3082,8 @@ def _deye_listado(vinculos: dict) -> list[dict]:
             "direccion": p.get("direccion") or "",
             "sistema": p.get("tipo"),
             "estado_txt": p.get("estado"),
-            "pvPower": p.get("pvPower") or 0.0,
-            "consumoDia": None,   # Deye no reporta consumo; dia_kwh es generacion
+            "pvPower": flujo.get("solar_kw") or p.get("pvPower") or 0.0,
+            "consumoDia": consumo_kwh,
             # el front divide entre 1000 (Noor da Wh): se entrega en Wh
             "pvDayEnergy": (round(p["dia_kwh"] * 1000, 1)
                             if p.get("dia_kwh") is not None else None),
@@ -3084,7 +3093,9 @@ def _deye_listado(vinculos: dict) -> list[dict]:
             "vinculado": vin[0] is not None,
             "nic": vin[0],
             "contrato_nombre": vin[1],
-            "soc": None,          # estas plantas no reportan bateria al portal
+            "soc": flujo.get("soc"),
+            "bateria_kw": flujo.get("bateria_kw"),
+            "autoconsumo_pct": flujo.get("autoconsumo_pct"),
             "clima": None,
             "proveedor": "deye",
             "origen": "deye",
