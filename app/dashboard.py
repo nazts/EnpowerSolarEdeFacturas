@@ -3624,6 +3624,21 @@ def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
     except Exception:  # noqa: BLE001 - el detalle sigue con la generacion
         flujo = {}
 
+    # curva de hoy y totales del mes (dias anteriores)
+    try:
+        serie = deye.serie_dia(site_id)
+    except Exception:  # noqa: BLE001
+        serie = []
+    hoy = date.today()
+    try:
+        dias = deye.historico_dias(site_id, hoy.year, hoy.month)
+    except Exception:  # noqa: BLE001
+        dias = []
+    try:
+        mes = deye.totales_mes(site_id, hoy.year, hoy.month)
+    except Exception:  # noqa: BLE001
+        mes = {}
+
     bat_kw = flujo.get("bateria_kw")
     soc = flujo.get("soc")
     tiene_bat = flujo.get("tiene_bateria")
@@ -3661,8 +3676,17 @@ def _detalle_deye(site_txt: str, request: Request) -> JSONResponse:
                  "autoconsumo_pct": flujo.get("autoconsumo_pct"),
                  "carga_kwh": flujo.get("carga_kwh"),
                  "descarga_kwh": flujo.get("descarga_kwh")},
-        "resumen": {"pvElectrical": p.get("dia_kwh")},
-        "flujo": flujo or None, "dispositivos": [], "series": {}, "alarmas": [],
+        "resumen": {"pvElectrical": p.get("dia_kwh"),
+                    "mes_solar_kwh": mes.get("solar_kwh"),
+                    "mes_consumo_kwh": mes.get("consumo_kwh"),
+                    "mes_compra_kwh": mes.get("compra_kwh"),
+                    "mes_carga_kwh": mes.get("carga_kwh"),
+                    "mes_descarga_kwh": mes.get("descarga_kwh"),
+                    "mes_autoconsumo_pct": mes.get("autoconsumo_pct")},
+        "flujo": flujo or None, "dispositivos": [], "alarmas": [],
+        "series": {"hoy": serie},
+        "historico": dias,
+        "historico_mes": mes,
         "proveedor": "deye",
     }, headers={"Cache-Control": "no-store, must-revalidate"})
 
@@ -4603,14 +4627,32 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
     if str(plant_id).startswith("dy"):
         try:
             from . import deye
-            serie = deye.curva_dia(int(str(plant_id)[2:]))
+            # el portal solo publica la curva de generacion por intervalo;
+            # consumo/red/bateria llegan como total del dia, no como serie
+            serie = deye.serie_dia(int(str(plant_id)[2:]))
         except Exception as exc:  # noqa: BLE001
             return JSONResponse({"error": str(exc)}, status_code=502)
-        return JSONResponse({
-            "serie": serie,
-            "campos": [{"campo": "pvPower", "nombre": "Generación solar",
-                        "unidad": "kW", "color": "#9333EA"}],
-            "proveedor": "deye"})
+
+        def _hay_dy(campo):
+            return any(x.get(campo) is not None for x in serie)
+        campos = []
+        if _hay_dy("pvPower"):
+            campos.append({"campo": "pvPower", "nombre": "Generación solar",
+                           "unidad": "kW", "color": "#9333EA"})
+        if _hay_dy("consumoPower"):
+            campos.append({"campo": "consumoPower", "nombre": "Consumo",
+                           "unidad": "kW", "color": "#2563EB"})
+        if _hay_dy("redPower"):
+            campos.append({"campo": "redPower", "nombre": "Red",
+                           "unidad": "kW", "color": "#2CA089"})
+        if _hay_dy("bateriaPower"):
+            campos.append({"campo": "bateriaPower", "nombre": "Batería",
+                           "unidad": "kW", "color": "#7C3AED"})
+        if not campos:
+            campos.append({"campo": "pvPower", "nombre": "Generación solar",
+                           "unidad": "kW", "color": "#9333EA"})
+        return JSONResponse({"serie": serie, "campos": campos,
+                             "proveedor": "deye"})
     try:
         plant_id = int(plant_id)
     except ValueError:

@@ -163,6 +163,75 @@ def flujo_energia(site_id: int | str) -> dict:
     }
 
 
+def historico_dias(site_id: int | str, anio: int, mes: int) -> list[dict]:
+    """Totales energia por dia del mes indicado.
+
+    `/history/power/{id}/stats/month` devuelve `records` (un objeto por dia) y
+    `statistics` (el total del mes). Cada dia trae generacion, consumo, red,
+    compra y el movimiento de bateria en kWh.
+    """
+    d = _get(f"/maintain-s/history/power/{int(site_id)}/stats/month",
+             {"stationId": int(site_id), "year": int(anio), "month": int(mes)})
+    filas = d.get("records") or []
+    salida = []
+    for r in filas:
+        salida.append({
+            "fecha": f"{int(r.get('year', anio)):04d}-{int(r.get('month', mes)):02d}-"
+                     f"{int(r.get('day') or 0):02d}",
+            "dia": r.get("day"),
+            "solar_kwh": r.get("generationValue"),
+            "consumo_kwh": r.get("useValue"),
+            "red_kwh": r.get("gridValue"),
+            "compra_kwh": r.get("buyValue"),
+            "carga_kwh": r.get("chargeValue"),
+            "descarga_kwh": r.get("dischargeValue"),
+            "autoconsumo_pct": r.get("useRatio"),
+            "ratio_solar_pct": r.get("generationRatio"),
+        })
+    return salida
+
+
+def totales_mes(site_id: int | str, anio: int, mes: int) -> dict:
+    """Totales agregados del mes (lo mismo que el bloque `statistics`)."""
+    d = _get(f"/maintain-s/history/power/{int(site_id)}/stats/month",
+             {"stationId": int(site_id), "year": int(anio), "month": int(mes)})
+    s = d.get("statistics") or {}
+    return {
+        "solar_kwh": s.get("generationValue"),
+        "consumo_kwh": s.get("useValue"),
+        "red_kwh": s.get("gridValue"),
+        "compra_kwh": s.get("buyValue"),
+        "carga_kwh": s.get("chargeValue"),
+        "descarga_kwh": s.get("dischargeValue"),
+        "autoconsumo_pct": s.get("useRatio"),
+        "ratio_solar_pct": s.get("generationRatio"),
+    }
+
+
+def serie_dia(site_id: int | str) -> list[dict]:
+    """Curva de potencia solar de hoy en tramos de 5 min, en kW.
+
+    El portal solo publica la serie de generacion en este endpoint; consumo,
+    red y bateria llegan como total del dia, no como curva.
+    """
+    import datetime as _dt
+    d = _post("/maintain-s/history/power/day/overview", {"stationIds": [int(site_id)]})
+    lst = (d[0] or {}).get("generationPowerList") or [] if d else []
+    porClave: dict[str, dict] = {}
+    for pt in lst:
+        ts = pt.get("dateTime")
+        v = pt.get("generationPower")
+        if ts is None or not isinstance(v, (int, float)):
+            continue
+        t = _dt.datetime.fromtimestamp(ts)
+        t = t.replace(minute=(t.minute // 5) * 5, second=0, microsecond=0)
+        k = t.strftime("%Y-%m-%d %H:%M:%S")
+        kw = round(float(v) / 1000.0, 3)
+        if k not in porClave or kw > porClave[k]["pvPower"]:
+            porClave[k] = {"time": k, "pvPower": kw}
+    return [porClave[k] for k in sorted(porClave)]
+
+
 def resumen() -> dict:
     """Totales de la cuenta: potencia, capacidad y producción."""
     d = _post("/maintain-s/operating/station/generation/summary", {})
