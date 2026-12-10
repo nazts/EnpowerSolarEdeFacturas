@@ -30,6 +30,7 @@ from datetime import date
 from pathlib import Path
 
 from pypdf import PdfReader, PdfWriter
+from xml.sax.saxutils import escape
 from reportlab.lib import colors
 from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase import pdfmetrics
@@ -186,12 +187,13 @@ def _kpis(c: canvas.Canvas, p: dict, y: float, ancho: float) -> float:
         c.setFont("Archivo", 6.5)
         c.drawString(x + 5, y_fila - 11, etq.upper())
 
+        # el sistema pinta las cifras grandes en Genos Light (.kpi .val)
         texto = val
-        tam = 9.5
-        while c.stringWidth(texto, "Archivo-Semi", tam) > w - 10 and tam > 6:
+        tam = 11
+        while c.stringWidth(texto, "Genos", tam) > w - 10 and tam > 6:
             tam -= 0.5
         c.setFillColor(col)
-        c.setFont("Archivo-Semi", tam)
+        c.setFont("Genos", tam)
         c.drawString(x + 5, y_fila - 27, texto)
 
     filas = (len(tarjetas) + cols - 1) // cols
@@ -232,8 +234,13 @@ def _desglose(c: canvas.Canvas, p: dict, y: float, ancho: float) -> tuple[float,
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Archivo-Semi"),
         ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("FONTNAME", (0, 1), (-1, -2), "Archivo"),
+        # texto en Archivo, cifras en Genos (igual que el panel)
+        ("FONTNAME", (0, 1), (0, -2), "Archivo"),
+        ("FONTNAME", (1, 1), (-1, -2), "Genos"),
+        ("FONTSIZE", (1, 1), (-1, -2), 8.8),
         ("FONTNAME", (0, -1), (-1, -1), "Archivo-Semi"),
+        ("FONTNAME", (1, -1), (-1, -1), "Genos-Semi"),
+        ("FONTSIZE", (1, -1), (-1, -1), 9.2),
         ("BACKGROUND", (0, -1), (-1, -1), CREMA),
         ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
@@ -247,39 +254,68 @@ def _desglose(c: canvas.Canvas, p: dict, y: float, ancho: float) -> tuple[float,
     return y - 4 - alto_tabla - 14, len(con_monto)
 
 
-def _partidas(p: dict, moneda: str = "USD") -> Table | None:
+def _anchos_tabla(ancho_util: float) -> list[float]:
+    """Anchos de las 6 columnas que suman EXACTAMENTE el ancho util.
+
+    Se reparten por proporcion para que la tabla quede alineada con los
+    margenes y no sobre ni falte a la derecha.
+    """
+    # fecha, rubro, descripcion, cantidad, costo unit., total
+    pesos = [0.105, 0.245, 0.355, 0.085, 0.105, 0.105]
+    total = sum(pesos)
+    return [ancho_util * w / total for w in pesos]
+
+
+def _partidas(p: dict, ancho_util: float, moneda: str = "USD") -> Table | None:
     """Detalle operativo: todas las partidas con sus montos."""
     # solo las partidas que mueven dinero
     partidas = [x for x in (p.get("partidas") or []) if _num(x.get("costo_usd")) != 0]
     if not partidas:
         return None
-    datos = [["Fecha", "Rubro", "Descripción", "Proveedor",
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph
+
+    _registrar_fuentes()
+    # los textos largos se ajustan a su columna en vez de invadir la siguiente
+    est_txt = ParagraphStyle("celda", fontName="Archivo", fontSize=6.8, leading=8.2,
+                             textColor=TEXTO, spaceBefore=0, spaceAfter=0)
+    est_cif = ParagraphStyle("cifra", fontName="Genos", fontSize=7.6, leading=8.2,
+                             textColor=TEXTO, alignment=2, spaceBefore=0, spaceAfter=0)
+
+    datos = [["Fecha", "Rubro", "Descripción",
               "Cant.", "Costo und.", "Total"]]
     for x in partidas:
         datos.append([
             _fecha(x.get("fecha")),
-            str(x.get("rubro") or "")[:22],
-            str(x.get("descripcion") or "")[:34],
-            str(x.get("proveedor") or "")[:18],
-            f"{_num(x.get('cantidad')):,.2f}",
-            _dinero(x.get("costo_unitario"), x.get("moneda") or moneda),
-            _dinero(x.get("total_origen"), x.get("moneda") or moneda),
+            Paragraph(escape(str(x.get("rubro") or "")), est_txt),
+            Paragraph(escape(str(x.get("descripcion") or "")), est_txt),
+            Paragraph(f"{_num(x.get('cantidad')):,.2f}", est_cif),
+            Paragraph(escape(_dinero(x.get("costo_unitario"), x.get("moneda") or moneda)), est_cif),
+            Paragraph(escape(_dinero(x.get("total_origen"), x.get("moneda") or moneda)), est_cif),
         ])
-    datos.append(["", "", "", "", "", "TOTAL USD",
-                  _dinero(sum(_num(x.get("costo_usd")) for x in partidas))])
+    est_total = ParagraphStyle("tot", fontName="Genos-Semi", fontSize=8, leading=9,
+                               textColor=TEXTO, alignment=2)
+    datos.append(["", "", Paragraph("TOTAL USD", ParagraphStyle(
+        "totl", fontName="Archivo-Semi", fontSize=8, leading=9, textColor=TEXTO)),
+        "", Paragraph(escape(_dinero(sum(_num(x.get("costo_usd")) for x in partidas))),
+                      est_total)])
 
-    tabla = Table(datos,
-                  colWidths=[46, 74, 128, 62, 34, 58, 60],
-                  repeatRows=1)
+    # anchos que suman el ancho útil de la hoja (mismo criterio que la cotización)
+    anchos = _anchos_tabla(ancho_util)
+
+    tabla = Table(datos, colWidths=anchos, repeatRows=1)
     tabla.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), VERDE),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Archivo-Semi"),
         ("FONTSIZE", (0, 0), (-1, -1), 6.8),
-        ("FONTNAME", (0, 1), (-1, -2), "Archivo"),
-        ("FONTNAME", (0, -1), (-1, -1), "Archivo-Semi"),
+        ("LEADING", (0, 0), (-1, -1), 8.4),
+        # las celdas 1..5 son Paragraph: ya traen su propia fuente
+        ("FONTNAME", (0, 1), (0, -1), "Archivo"),
         ("BACKGROUND", (0, -1), (-1, -1), CREMA),
-        ("ALIGN", (4, 0), (-1, -1), "RIGHT"),
+        # cifras a la derecha, encabezados de cifras también
+        ("ALIGN", (3, 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (0, 0), (2, -1), "LEFT"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("GRID", (0, 0), (-1, -1), 0.3, BORDE),
         ("ROWBACKGROUNDS", (0, 1), (-1, -2), [colors.white, colors.HexColor("#F3F1EC")]),
@@ -324,7 +360,7 @@ def generar(proyectos: list[dict]) -> bytes:
         y = _kpis(capa, p, y, ancho)
         y, _ = _desglose(capa, p, y, ancho)
 
-        tabla = _partidas(p)
+        tabla = _partidas(p, angosto)
         if tabla is None:
             capa.setFillColor(TENUE)
             capa.setFont("Archivo", 8.5)
