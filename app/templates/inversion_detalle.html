@@ -218,10 +218,6 @@
             <input id="descripcion" name="descripcion" placeholder="PANEL FOTOVOLTAICO…" autocomplete="off">
           </div>
           <div class="campo c2">
-            <label for="proveedor">Proveedor / entidad</label>
-            <input id="proveedor" name="proveedor" placeholder="proveedor" autocomplete="off">
-          </div>
-          <div class="campo c2">
             <label for="cantidad">Cantidad / horas</label>
             <input id="cantidad" name="cantidad" inputmode="decimal" placeholder="1" required>
           </div>
@@ -257,9 +253,9 @@
     <h2><span>Detalle operativo de inversión</span><span class="crece"></span><small>{{ partidas|length }} partida(s)</small></h2>
     {% if partidas %}
     <div class="tabla-wrap">
-      <table style="min-width:860px">
+      <table style="min-width:780px">
         <thead><tr>
-          <th>Fecha</th><th>Rubro</th><th>Descripción</th><th>Proveedor</th>
+          <th>Fecha</th><th>Rubro</th><th>Descripción</th>
           <th class="num">Cant.</th><th>Und</th><th class="num">Costo unit.</th><th>Mon</th>
           <th class="num">Total origen</th><th class="num">USD</th><th class="num">RD$</th><th></th>
         </tr></thead>
@@ -269,7 +265,6 @@
             <td data-label="Fecha">{{ d.fecha or "—" }}</td>
             <td data-label="Rubro">{{ d.rubro }}</td>
             <td data-label="Descripción">{{ d.descripcion or "—" }}</td>
-            <td data-label="Proveedor">{{ d.proveedor or "—" }}</td>
             <td class="num" data-label="Cant.">{{ d.cantidad }}</td>
             <td data-label="Und">{{ d.unidad }}</td>
             <td class="num" data-label="Costo unit.">{{ dinero(d.costo_unitario, d.moneda) }}</td>
