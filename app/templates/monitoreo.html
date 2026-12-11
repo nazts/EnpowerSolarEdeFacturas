@@ -932,8 +932,9 @@
     }
     // potencia en vivo (suavizada)
     pintarLive(d.energia, inicial);
-    // energía por periodo (pestañas) — respeta la pestaña elegida
-    cargarPeriodo(periodoActual);
+    // energía por periodo (pestañas) — respeta la pestaña y el desplazamiento
+    // elegidos; sin el segundo argumento se volveria al periodo en curso
+    cargarPeriodo(periodoActual, paso);
     // flujo (escena isométrica)
     pintarFlujo(d.flujo, d.energia, h);
     // alarmas
@@ -1214,20 +1215,22 @@
     var pasoEsta = paso;
     fetch(q, opts).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
-      if (id !== plantaActual || p !== periodoActual) return;
+      // descartar respuestas de un periodo/desplazamiento que ya no se ve
+      if (id !== plantaActual || p !== periodoActual || pasoEsta !== paso) return;
       // serie vacia != error: hay plantas cuyo portal no guarda curva.
       // Sin este aviso la tarjeta quedaba en blanco y parecia atascada.
       var serie = d.serie || [];
       if (!serie.length){
         var cuando = ({today:'hoy', week:'esta semana', month:'este mes', year:'este año'})[p] || 'este periodo';
-        curvaMsg('Sin curva de producción ' + cuando +
-                 '. El portal del inversor no tiene datos guardados para esta planta.');
+        curvaMsg('Sin datos de ' + cuando + ' para esta planta.' +
+                 (pasoEsta !== 0 ? ' Prueba con otro periodo.' : ''));
         return;
       }
       pintarCurva(serie, d.campos || [], p);
     }).catch(function(err){
       if (err && err.name === 'AbortError') return;   // la reemplazó otra petición
-      if (id === plantaActual && p === periodoActual) curvaMsg('No se pudo cargar la curva de producción.');
+      if (id === plantaActual && p === periodoActual && pasoEsta === paso)
+        curvaMsg('No se pudo cargar la curva de producción.');
     });
   }
   var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower'];

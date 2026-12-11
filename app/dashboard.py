@@ -4807,6 +4807,23 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
             return salida
 
         hoy = datetime.now()
+        # desplazamiento hacia atras elegido con las flechas
+        paso_n = abs(int(paso or 0))
+        ref = hoy
+        if paso_n:
+            if periodo == "week":
+                ref = hoy - timedelta(days=7 * paso_n)
+            elif periodo == "month":
+                m = hoy.month - paso_n
+                a = hoy.year
+                while m < 1:
+                    m += 12
+                    a -= 1
+                ref = hoy.replace(year=a, month=m, day=1)
+            elif periodo == "year":
+                ref = hoy.replace(year=max(2000, hoy.year - paso_n), month=1, day=1)
+            else:  # today
+                ref = hoy - timedelta(days=paso_n)
 
         def _rango(desde: datetime, hasta: datetime):
             return (f"{desde:%Y-%m-%d} 00:00:00", f"{hasta:%Y-%m-%d} 23:59:59")
@@ -4814,34 +4831,32 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
         serie_salida: list[dict] = []
         if fuente != "local":
             if periodo == "week":
-                serie_salida = _serie_multi(hoy - timedelta(days=6), hoy)
+                serie_salida = _serie_multi(ref - timedelta(days=6), ref)
             elif periodo == "month":
-                serie_salida = _serie_multi(hoy.replace(day=1), hoy)
+                ultimo = (ref.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+                serie_salida = _serie_multi(ref.replace(day=1), min(ultimo, hoy if paso_n == 0 else ultimo))
             elif periodo == "year":
                 # año concreto (por defecto el actual); nunca más allá de hoy
-                ref = hoy
-                if anio and anio != hoy.year:
-                    ini_anio = datetime(anio, 1, 1)
-                    fin_anio = min(datetime(anio, 12, 31), hoy)
-                    if ini_anio > hoy:
-                        serie_salida = []
-                    else:
-                        serie_salida = _serie_multi(ini_anio, fin_anio)
-                        ref = None
-                if ref is not None:
-                    serie_salida = _serie_multi(hoy.replace(month=1, day=1), hoy)
+                anio_ref = anio if anio else ref.year
+                ini_anio = datetime(anio_ref, 1, 1)
+                fin_anio = min(datetime(anio_ref, 12, 31), hoy)
+                if ini_anio > hoy:
+                    serie_salida = []
+                else:
+                    serie_salida = _serie_multi(ini_anio, fin_anio)
             else:
-                serie_salida = _serie_multi(hoy, hoy)
+                serie_salida = _serie_multi(ref, ref)
 
         # Si Noor no trajo nada, caer al historial propio
         if not serie_salida:
+            ref_final = ref if ref is not None else hoy
             if periodo == "week":
-                ini = hoy - timedelta(days=6)
+                ini = ref_final - timedelta(days=6)
             elif periodo in ("month", "year"):
-                ini = hoy.replace(day=1)
+                ini = ref_final.replace(day=1)
             else:
-                ini = hoy
-            filas = _historial_planta(serial, *_rango(ini, hoy))
+                ini = ref_final
+            filas = _historial_planta(serial, *_rango(ini, ref_final))
 
             def kw(v):
                 return round(v / 1000, 3) if v is not None else None
