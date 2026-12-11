@@ -1110,10 +1110,16 @@
   // ---- curva de luz (producción por hora/día/mes) ----
   var MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
   function fmtHora12(h){
-    var n = parseInt(h, 10);
+    // acepta 'HH' suelto o 'YYYY-MM-DD HH:MM' (modo serie directa): se toma
+    // siempre la hora real, si no parseInt('2026-12-10 18:35') daria 2026.
+    var s = String(h || '');
+    var mh = s.match(/(\d{1,2}):(\d{2})\s*$/);
+    var n, min = '';
+    if (mh){ n = parseInt(mh[1], 10); min = ':' + mh[2]; }
+    else { n = parseInt(s, 10); if (isNaN(n)) return s; }
     var ampm = n >= 12 ? 'PM' : 'AM';
     var hr = n % 12; if (hr === 0) hr = 12;
-    return hr + ' ' + ampm;
+    return hr + min + ' ' + ampm;
   }
   function curvaMsg(txt){ curvaKey = null; curvaDatos = null; if (miChart){ miChart.dispose(); miChart = null; } $('#mnCurva').innerHTML = '<div class="vacio">'+esc(txt)+'</div>'; var l = $('#mnLeg'); if (l) l.innerHTML = ''; }
   function pintarLeyenda(campos){
@@ -1238,7 +1244,8 @@
   // publican curva cada 5 min, como Deye en Mes y Año
   var CAMPOS_ENERGIA = ['pvEnergy','consumoEnergy','bateriaCharge','bateriaDischarge'];
   // ejes secundarios: no se pueden mezclar V/A/% con kW en un solo eje
-  var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent','pvEnergy'];
+  // pvEnergy NO va aqui: ya esta en CAMPOS_ENERGIA (se dibujaria dos veces)
+  var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent'];
   var curvaDatos = null;
   // desplazamiento respecto al periodo actual: 0 = periodo en curso,
   // -1 = anterior, -2 = dos anteriores, +1 = siguiente...
@@ -1256,18 +1263,20 @@
     }
     return fecha.slice(3) + '/' + fecha.slice(0, 2);   // DD/MM
   }
-  /* Fecha de referencia segun el periodo y el desplazamiento elegido. */
+  /* Fecha de referencia segun el periodo y el desplazamiento elegido.
+     `paso` es NEGATIVO al retroceder (las flechas restan: paso - 1), asi que
+     se SUMA para alinear con pintarEtiquetaPeriodo, que tambien suma. */
   function fechaRef(p){
     var d = new Date();
     if (p === 'today'){
-      d.setDate(d.getDate() - paso);
+      d.setDate(d.getDate() + paso);
     } else if (p === 'week'){
-      d.setDate(d.getDate() - paso * 7);
+      d.setDate(d.getDate() + paso * 7);
     } else if (p === 'month'){
       d.setDate(1);
-      d.setMonth(d.getMonth() - paso);
+      d.setMonth(d.getMonth() + paso);
     } else if (p === 'year'){
-      d.setFullYear(d.getFullYear() - paso, 0, 1);
+      d.setFullYear(d.getFullYear() + paso, 0, 1);
     }
     return d;
   }
@@ -1331,7 +1340,9 @@
         valores[c] = n ? sum/n : null;
       });
       var ult = ptDirecto || (g.pts.length ? g.pts[g.pts.length-1] : null);
-      var lab = ptDirecto ? fmtHora12(k) : etiqueta(k, p);
+      var lab = ptDirecto
+        ? (p === 'today' ? fmtHora12(k) : etiqueta(k.slice(0, 10), p))
+        : etiqueta(k, p);
       return { k: k, lab: lab, time: ult ? ult.time : null, valores: valores, pt: ult };
     });
   }
@@ -1387,7 +1398,7 @@
     }
     // la leyenda es HTML propia, no la de ECharts: una serie oculta simplemente
     // NO se crea, así desaparece la línea y su eje Y se recalcula solo
-    CAMPOS_POTENCIA.concat(CAMPOS_ENERGIA).forEach(function(c){
+    CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).concat(CAMPOS_ENERGIA).forEach(function(c){
       if (ocultos[c]) return;
       var meta = metaDe(c);
       var col = meta.color;
