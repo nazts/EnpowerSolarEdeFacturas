@@ -1256,22 +1256,37 @@
     }
     return fecha.slice(3) + '/' + fecha.slice(0, 2);   // DD/MM
   }
+  /* Fecha de referencia segun el periodo y el desplazamiento elegido. */
+  function fechaRef(p){
+    var d = new Date();
+    if (p === 'today'){
+      d.setDate(d.getDate() - paso);
+    } else if (p === 'week'){
+      d.setDate(d.getDate() - paso * 7);
+    } else if (p === 'month'){
+      d.setDate(1);
+      d.setMonth(d.getMonth() - paso);
+    } else if (p === 'year'){
+      d.setFullYear(d.getFullYear() - paso, 0, 1);
+    }
+    return d;
+  }
   function clavesPeriodo(p){
-    var now = new Date(), out = [];
+    var ref = fechaRef(p), out = [];
     if (p === 'today'){
       // los 288 slots de 5 min: cubre TODAS las horas, incluso sin dato
       for (var m = 0; m < 288; m++) out.push(dos(Math.floor(m*5/60)) + ':' + dos((m*5) % 60));
     } else if (p === 'week'){
       for (var d = 6; d >= 0; d--){
-        var dt = new Date(now.getTime()); dt.setDate(now.getDate() - d);
+        var dt = new Date(ref.getTime()); dt.setDate(ref.getDate() - d);
         out.push(dt.getFullYear() + '-' + dos(dt.getMonth()+1) + '-' + dos(dt.getDate()));
       }
     } else if (p === 'month'){
-      var y = now.getFullYear(), m = now.getMonth();
+      var y = ref.getFullYear(), m = ref.getMonth();
       var dias = new Date(y, m + 1, 0).getDate();
       for (var dd = 1; dd <= dias; dd++) out.push(y + '-' + dos(m+1) + '-' + dos(dd));
     } else if (p === 'year'){
-      for (var mm = 1; mm <= 12; mm++) out.push(now.getFullYear() + '-' + dos(mm));
+      for (var mm = 1; mm <= 12; mm++) out.push(ref.getFullYear() + '-' + dos(mm));
     }
     return out;
   }
@@ -1285,17 +1300,49 @@
       else k = t.slice(0, 10);                           // YYYY-MM-DD
       (grupos[k] = grupos[k] || { pts: [] }).pts.push(pt);
     });
-    // eje con el periodo COMPLETO: los huecos van en null y ECharts no los dibuja
-    return clavesPeriodo(p).map(function(k){
-      var g = grupos[k] || { pts: [] };
+
+    var claves = clavesPeriodo(p);
+    var directo = {};   // k -> punto, cuando la serie ya viene por intervalo
+
+    // DIA/ SEMANA PASADOS: el servidor manda un punto por intervalo de 5 min.
+    // Con una sola columna en el eje no se veria el movimiento, asi que se
+    // dibuja la serie tal cual (reloj real de ese dia).
+    var necesitaDirecto = (claves.length <= 1)
+      || (p === 'week' && serie.length > claves.length * 3)
+      || (p === 'today' && serie.length > 3 && claveEsFecha(serie));
+    if (necesitaDirecto){
+      var tmp = {};
+      serie.forEach(function(pt){
+        var t = String(pt.time || '');
+        if (t.length < 10) return;
+        tmp[t.slice(0, 16)] = pt;
+      });
+      claves = Object.keys(tmp).sort();
+      directo = tmp;
+    }
+
+    return claves.map(function(k){
+      var ptDirecto = directo[k] || null;
+      var g = grupos[k] || { pts: ptDirecto ? [ptDirecto] : [] };
       var valores = {};
       CAMPOS_POTENCIA.concat(CAMPOS_SECUNDARIOS).concat(CAMPOS_ENERGIA).forEach(function(c){
         var sum = 0, n = 0;
         g.pts.forEach(function(pt){ if (pt[c] != null && !isNaN(pt[c])){ sum += Number(pt[c]); n++; } });
         valores[c] = n ? sum/n : null;
       });
-      return { k: k, lab: etiqueta(k, p), time: g.pts.length ? g.pts[g.pts.length-1].time : null, valores: valores, pt: g.pts.length ? g.pts[g.pts.length-1] : null };
+      var ult = ptDirecto || (g.pts.length ? g.pts[g.pts.length-1] : null);
+      var lab = ptDirecto ? fmtHora12(k) : etiqueta(k, p);
+      return { k: k, lab: lab, time: ult ? ult.time : null, valores: valores, pt: ult };
     });
+  }
+
+  /* true si la serie trae marcas de fecha (YYYY-MM-DD) y no solo hora. */
+  function claveEsFecha(serie){
+    for (var i = 0; i < Math.min(serie.length, 5); i++){
+      var t = String((serie[i] || {}).time || '');
+      if (t.length >= 10 && t.charAt(4) === '-') return true;
+    }
+    return false;
   }
 
   function fmtValor(v, unidad){
