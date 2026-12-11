@@ -37,10 +37,12 @@
   .mn-periodos{display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card2);flex-wrap:wrap}
   .mn-periodos button{flex:0 0 auto;min-width:64px;padding:6px 12px;border-radius:8px;border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;font-size:12.5px;font-weight:600}
   .mn-periodos button.activo{background:var(--accent);color:var(--on-accent)}
-  /* selector de dia anterior, junto a los periodos */
+  /* navegacion por flechas entre periodos, junto a los botones */
   .mn-fecha{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
-  .mn-fecha label{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--muted);margin:0}
-  .mn-fecha input[type=date]{padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--txt);font:inherit;font-size:12.5px}
+  .mn-nav{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--muted);cursor:pointer;font-size:13px;padding:0}
+  .mn-nav:hover:not(:disabled){border-color:var(--focus);color:var(--txt)}
+  .mn-nav:disabled{opacity:.35;cursor:default}
+  .mn-fecha-txt{min-width:130px;text-align:center;font-size:12.5px;font-weight:600;color:var(--txt);padding:5px 8px;border-radius:8px;background:var(--card2);border:1px solid var(--line)}
   .mn-btn-chico{padding:5px 11px;border:1px solid var(--line);border-radius:8px;background:var(--card2);color:var(--muted);cursor:pointer;font:inherit;font-size:12px;font-weight:600}
   .mn-btn-chico:hover{border-color:var(--focus);color:var(--txt)}
   .mn-anios{display:flex;gap:6px;margin:-6px 0 12px;flex-wrap:wrap}
@@ -414,11 +416,14 @@
         <button data-p="month">Mes</button>
         <button data-p="year">Año</button>
       </div>
-      <div class="mn-fecha" id="mnFechaWrap" hidden>
-        <label for="mnFecha" title="Ver los totales de un día anterior">
-          <i class="bi bi-calendar-event"></i> Día anterior
-        </label>
-        <input type="date" id="mnFecha" max="">
+      <div class="mn-fecha" id="mnFechaWrap">
+        <button type="button" id="mnPrev" class="mn-nav" title="Anterior">
+          <i class="bi bi-chevron-left"></i>
+        </button>
+        <span id="mnFechaTxt" class="mn-fecha-txt">Hoy</span>
+        <button type="button" id="mnNext" class="mn-nav" title="Siguiente">
+          <i class="bi bi-chevron-right"></i>
+        </button>
         <button type="button" id="mnFechaHoy" class="mn-btn-chico">Hoy</button>
       </div>
       <div class="mn-anios" id="mnAnios" hidden></div>
@@ -765,10 +770,7 @@
     periodoActual = 'today';
     curvaKey = null;
     anioSel = null; aniosCache = null;      // otra planta, otro histórico
-    fechaSel = null;
-    var _fw = $('#mnFechaWrap'), _fi = $('#mnFecha');
-    if (_fw) _fw.hidden = false;
-    if (_fi) _fi.value = '';
+    paso = 0;
     // limpiar lo de la planta anterior: si la respuesta tarda, el usuario no
     // debe seguir viendo el nombre y los datos del cliente que abrió antes
     limpiarDetalle();
@@ -1033,8 +1035,34 @@
     var btnVin = document.getElementById('mnVincular');
     if (btnVin) btnVin.hidden = esDy;
   }
-  function cargarPeriodo(p){
+  /* Etiqueta del periodo que se esta viendo, con el desplazamiento aplicado. */
+  function pintarEtiquetaPeriodo(){
+    var txt = $('#mnFechaTxt'), prev = $('#mnPrev'), next = $('#mnNext');
+    if (!txt) return;
+    var d = new Date();
+    var etq = '';
+    if (periodoActual === 'today'){
+      d.setDate(d.getDate() + paso * 1);
+      etq = (paso === 0) ? 'Hoy' : d.getDate() + '/' + (d.getMonth()+1) + '/' + d.getFullYear();
+    } else if (periodoActual === 'week'){
+      d.setDate(d.getDate() + paso * 7);
+      etq = 'Semana del ' + d.getDate() + '/' + (d.getMonth()+1);
+    } else if (periodoActual === 'month'){
+      d.setMonth(d.getMonth() + paso);
+      etq = MESES[d.getMonth()] + ' ' + d.getFullYear();
+    } else {
+      etq = String(d.getFullYear() + paso);
+    }
+    txt.textContent = etq;
+    // no se puede avanzar mas alla del periodo en curso
+    if (next) next.disabled = (paso >= 0);
+    if (prev) prev.disabled = false;
+  }
+
+  function cargarPeriodo(p, pasoNuevo){
     periodoActual = p;
+    // el desplazamiento es por periodo: al cambiar de boton se vuelve a cero
+    if (pasoNuevo === undefined) paso = 0; else paso = pasoNuevo;
     Array.prototype.forEach.call(document.querySelectorAll('#mnPeriodos button'), function(b){
       b.className = (b.dataset.p === p) ? 'activo' : '';
     });
@@ -1044,11 +1072,12 @@
       contAnios.hidden = (p !== 'year');
       if (p === 'year') cargarAnios();
     }
+    pintarEtiquetaPeriodo();
     initGalaxia();
-    var id = plantaActual;
+    var id = plantaActual, pasoEsta = paso;
     fetch('/api/monitoreo/planta/'+id+'/energia?periodo='+p).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
-      if (id !== plantaActual || p !== periodoActual) return;   // respuesta tardía
+      if (id !== plantaActual || p !== periodoActual || pasoEsta !== paso) return;
       pintarMetricas(d.resumen || {}, p);
     }).catch(function(){ if (id === plantaActual && p === periodoActual) pintarMetricas({}, p); });
     cargarCurva(p);
@@ -1180,8 +1209,9 @@
     var opts = curvaAbort ? { signal: curvaAbort.signal } : {};
     var q = '/api/monitoreo/planta/'+id+'/chart?periodo='+p;
     if (p === 'year' && anioSel) q += '&anio=' + anioSel;
-    // dia anterior elegido en el calendario: manda sobre el periodo
-    if (fechaSel) q += '&dia=' + fechaSel;
+    // desplazamiento hacia atras/adelante desde el periodo actual
+    if (paso) q += '&paso=' + paso;
+    var pasoEsta = paso;
     fetch(q, opts).then(function(r){ return r.json(); }).then(function(d){
       if (d.error) throw new Error(d.error);
       if (id !== plantaActual || p !== periodoActual) return;
@@ -1207,8 +1237,9 @@
   // ejes secundarios: no se pueden mezclar V/A/% con kW en un solo eje
   var CAMPOS_SECUNDARIOS = ['batteryVoltage','batteryCurrent','soc','requestChargeCurrent','requestDisChargeCurrent','pvEnergy'];
   var curvaDatos = null;
-  // fecha elegida en el calendario de "día anterior" (YYYY-MM-DD) o null
-  var fechaSel = null;
+  // desplazamiento respecto al periodo actual: 0 = periodo en curso,
+  // -1 = anterior, -2 = dos anteriores, +1 = siguiente...
+  var paso = 0;
   function dos(n){ return (n < 10 ? '0' : '') + n; }
   var DIAS_EN = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
   function etiqueta(k, p){
@@ -1739,28 +1770,21 @@
   });
   Array.prototype.forEach.call(document.querySelectorAll('#mnPeriodos button'), function(b){
     b.addEventListener('click', function(){
-      fechaSel = null;                       // el periodo manda sobre el dia
-      var inp = $('#mnFecha'); if (inp) inp.value = '';
       cargarPeriodo(b.dataset.p);
     });
   });
-  // ---- selector de dia anterior ----
+  // ---- flechas para ir hacia atras / adelante en el periodo activo ----
   (function(){
-    var wrap = $('#mnFechaWrap'), inp = $('#mnFecha'), btnHoy = $('#mnFechaHoy');
-    if (!wrap || !inp) return;
-    var hoyStr = new Date().toISOString().slice(0, 10);
-    inp.max = hoyStr;                        // no se puede pedir el futuro
-    inp.value = '';
-    if (btnHoy){
-      btnHoy.addEventListener('click', function(){
-        fechaSel = null; inp.value = '';
-        cargarPeriodo(periodoActual);
-      });
-    }
-    inp.addEventListener('change', function(){
-      if (!inp.value){ fechaSel = null; cargarPeriodo(periodoActual); return; }
-      fechaSel = inp.value;
-      cargarPeriodo('month');               // trae los dias del mes elegido
+    var prev = $('#mnPrev'), next = $('#mnNext'), btnHoy = $('#mnFechaHoy');
+    if (prev) prev.addEventListener('click', function(){
+      cargarPeriodo(periodoActual, paso - 1);
+    });
+    if (next) next.addEventListener('click', function(){
+      if (paso >= 0) return;
+      cargarPeriodo(periodoActual, paso + 1);
+    });
+    if (btnHoy) btnHoy.addEventListener('click', function(){
+      cargarPeriodo(periodoActual, 0);
     });
   })();
   (function(){
