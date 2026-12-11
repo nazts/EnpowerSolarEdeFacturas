@@ -4555,7 +4555,8 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONRes
 
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
 def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
-                        fuente: str = "noor", anio: int | None = None) -> JSONResponse:
+                        fuente: str = "noor", anio: int | None = None,
+                        dia: str | None = None) -> JSONResponse:
     if str(plant_id).startswith("lv"):
         return _livoltek_chart(str(plant_id)[2:],
                                request.query_params.get("periodo", "today"), request)
@@ -4640,7 +4641,22 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
             from . import deye
             sid = int(str(plant_id)[2:])
             serie: list[dict] = []
-            if periodo in ("today", "week"):
+            # dia concreto (YYYY-MM-DD): se dibuja como una barra de totales
+            # diarios comparada con ese mismo dia; el portal no guarda curva
+            # de 5 min para fechas pasadas
+            if dia:
+                partes = str(dia).split("-")
+                if len(partes) == 3:
+                    dias_mes = deye.historico_dias(sid, int(partes[0]), int(partes[1]))
+                    for x in dias_mes:
+                        serie.append({
+                            "time": x["fecha"],
+                            "pvEnergy": x.get("solar_kwh"),
+                            "consumoEnergy": x.get("consumo_kwh"),
+                            "bateriaCharge": x.get("carga_kwh"),
+                            "bateriaDischarge": x.get("descarga_kwh"),
+                        })
+            elif periodo in ("today", "week"):
                 # el portal solo publica la curva por intervalo del dia en curso
                 serie = deye.serie_dia(sid)
             elif periodo == "month":
@@ -4649,8 +4665,6 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                 for x in deye.historico_dias(sid, hoy.year, hoy.month):
                     serie.append({
                         "time": x["fecha"],
-                        "pvPower": (round(float(x["solar_kwh"]) / 24.0, 3)
-                                    if x.get("solar_kwh") is not None else None),
                         "pvEnergy": x.get("solar_kwh"),
                         "consumoEnergy": x.get("consumo_kwh"),
                         "bateriaCharge": x.get("carga_kwh"),
@@ -4661,8 +4675,6 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                 for x in deye.historico_year(sid, anio_sel):
                     serie.append({
                         "time": x["clave"],
-                        "pvPower": (round(float(x["solar_kwh"]) / 720.0, 3)
-                                    if x.get("solar_kwh") is not None else None),
                         "pvEnergy": x.get("solar_kwh"),
                         "consumoEnergy": x.get("consumo_kwh"),
                         "bateriaCharge": x.get("carga_kwh"),
