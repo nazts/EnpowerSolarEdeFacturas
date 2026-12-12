@@ -48,6 +48,25 @@ DEYE_TOKEN = os.environ.get("DEYE_TOKEN", "")
 SOLARMAN_TOKEN = os.environ.get("SOLARMAN_TOKEN", "")
 SOLARMAN_TOKEN2 = os.environ.get("SOLARMAN_TOKEN2", "")
 SOLARMAN_BASE = os.environ.get("SOLARMAN_BASE", "https://globalpro.solarmanpv.com")
+
+# Open API oficial (reemplaza las cookies del portal, que caducan a diario).
+# Una app por organizacion: _2 corresponde al segundo token / org 53389.
+SOLARMAN_API_BASE = os.environ.get("SOLARMAN_API_BASE", "https://globalapi.solarmanpv.com")
+SOLARMAN_APP_ID = os.environ.get("SOLARMAN_APP_ID", "")
+SOLARMAN_APP_SECRET = os.environ.get("SOLARMAN_APP_SECRET", "")
+SOLARMAN_USUARIO = os.environ.get("SOLARMAN_USUARIO", "")
+SOLARMAN_CLAVE = os.environ.get("SOLARMAN_CLAVE", "")
+SOLARMAN_ORG_ID = os.environ.get("SOLARMAN_ORG_ID", "")
+SOLARMAN_APP_ID_2 = os.environ.get("SOLARMAN_APP_ID_2", "")
+SOLARMAN_APP_SECRET_2 = os.environ.get("SOLARMAN_APP_SECRET_2", "")
+SOLARMAN_USUARIO_2 = os.environ.get("SOLARMAN_USUARIO_2", "")
+SOLARMAN_CLAVE_2 = os.environ.get("SOLARMAN_CLAVE_2", "")
+SOLARMAN_ORG_ID_2 = os.environ.get("SOLARMAN_ORG_ID_2", "")
+
+# SolisCloud: portal -> Servicio -> Gestion de API -> Activar
+SOLIS_KEY_ID = os.environ.get("SOLIS_KEY_ID", "")
+SOLIS_KEY_SECRET = os.environ.get("SOLIS_KEY_SECRET", "")
+SOLIS_BASE = os.environ.get("SOLIS_BASE", "https://www.soliscloud.com:13333")
 # data center elegido: us1 = Americas, eu1 = Europa, in1 = India
 DEYE_BASE = os.environ.get("DEYE_BASE", "https://us1.deyecloud.com")
 LIVOLTEK_CLAVE = os.environ.get("LIVOLTEK_CLAVE", "")

@@ -23,7 +23,7 @@ from typing import Any
 
 import requests
 
-from . import config
+from . import config, solarman_auth
 
 BASE = (os.environ.get("SOLARMAN_BASE") or getattr(config, "SOLARMAN_BASE", "")
         or "https://globalpro.solarmanpv.com").rstrip("/")
@@ -35,19 +35,41 @@ class SolarmanError(RuntimeError):
 
 
 def _tokens() -> list[tuple[str, str]]:
-    """[(alias, token), ...] de las organizaciones configuradas."""
+    """[(alias, token), ...] de las organizaciones configuradas.
+
+    Prefiere la Open API (token de ~60 dias que se renueva solo). Si esa
+    app no esta configurada, cae al token del portal pegado en el .env,
+    que sigue sirviendo como respaldo temporal.
+    """
     salida = []
+    for alias in ("cs", "org2"):
+        if solarman_auth.disponible(alias):
+            try:
+                salida.append((alias, solarman_auth.token(alias)))
+                continue
+            except solarman_auth.TokenError as exc:
+                # no se corta el listado entero por una org: se intenta la
+                # cookie de respaldo si existe
+                _log_aviso(f"Open API {alias}: {exc}")
+
     primero = (os.environ.get("SOLARMAN_TOKEN")
                or getattr(config, "SOLARMAN_TOKEN", "") or "").strip()
     segundo = (os.environ.get("SOLARMAN_TOKEN2")
                or getattr(config, "SOLARMAN_TOKEN2", "") or "").strip()
-    if primero:
+    if primero and not any(a == "cs" for a, _ in salida):
         salida.append(("cs", primero))
-    if segundo:
+    if segundo and not any(a == "org2" for a, _ in salida):
         salida.append(("org2", segundo))
     if not salida:
-        raise SolarmanError("Falta SOLARMAN_TOKEN en el .env")
+        raise SolarmanError(
+            "Sin credenciales de Solarman: configura SOLARMAN_APP_ID/SECRET "
+            "(Open API) o SOLARMAN_TOKEN en el .env")
     return salida
+
+
+def _log_aviso(txt: str) -> None:
+    import logging
+    logging.getLogger(__name__).warning(txt)
 
 
 def _s(token: str) -> requests.Session:
