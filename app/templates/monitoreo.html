@@ -1109,6 +1109,23 @@
 
   // ---- curva de luz (producción por hora/día/mes) ----
   var MESES = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  function fmtHora12corta(h){
+    // version compacta para el eje X: sin los minutos.
+    // OJO: el eje ya trae la etiqueta formateada ("12:00 AM"), no "12:00",
+    // asi que primero se separa el sufijo AM/PM y despues se recorta.
+    var s = String(h || '').trim();
+    var m = s.match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/i);
+    if (!m) return s;
+    var n = parseInt(m[1], 10);
+    var sufijo = m[3] ? m[3].toUpperCase() : null;
+    if (!sufijo){
+      sufijo = n >= 12 ? 'PM' : 'AM';
+      n = n % 12; if (n === 0) n = 12;
+    } else if (n > 12){          // por si llega en 24 h con sufijo
+      n = n % 12; if (n === 0) n = 12;
+    }
+    return n + ' ' + sufijo;
+  }
   function fmtHora12(h){
     // acepta 'HH' suelto o 'YYYY-MM-DD HH:MM' (modo serie directa): se toma
     // siempre la hora real, si no parseInt('2026-12-10 18:35') daria 2026.
@@ -1239,7 +1256,7 @@
         curvaMsg('No se pudo cargar la curva de producción.');
     });
   }
-  var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower'];
+  var CAMPOS_POTENCIA = ['loadPower','epsLoadPower','externalLoadPower','pvPower','gridPower','batteryPower','consumoPower','redPower','bateriaPower'];
   // vistas agregadas por dia/mes (kWh): las usan los proveedores que no
   // publican curva cada 5 min, como Deye en Mes y Año
   var CAMPOS_ENERGIA = ['pvEnergy','consumoEnergy','bateriaCharge','bateriaDischarge'];
@@ -1312,13 +1329,16 @@
 
     var claves = clavesPeriodo(p);
     var directo = {};   // k -> punto, cuando la serie ya viene por intervalo
-
     // DIA/ SEMANA PASADOS: el servidor manda un punto por intervalo de 5 min.
     // Con una sola columna en el eje no se veria el movimiento, asi que se
     // dibuja la serie tal cual (reloj real de ese dia).
+    //
+    // OJO: los 288 slots de 00:00 a 23:55 de `clavesPeriodo('today')` NO se
+    // deben reemplazar. Si se reemplazaban, la grafica terminaba donde acababa
+    // el dato (p. ej. a las 09:05) en vez de mostrar las 24 h. Ahora se
+    // conserva el eje completo y se vuelca el dato en su slot HH:MM.
     var necesitaDirecto = (claves.length <= 1)
-      || (p === 'week' && serie.length > claves.length * 3)
-      || (p === 'today' && serie.length > 3 && claveEsFecha(serie));
+      || (p === 'week' && serie.length > claves.length * 3);
     if (necesitaDirecto){
       var tmp = {};
       serie.forEach(function(pt){
@@ -1328,6 +1348,13 @@
       });
       claves = Object.keys(tmp).sort();
       directo = tmp;
+    } else if (p === 'today'){
+      // eje completo de 24 h: cada punto entra en su slot de 5 min
+      serie.forEach(function(pt){
+        var t = String(pt.time || '');
+        if (t.length < 16) return;
+        directo[t.slice(11, 16)] = pt;
+      });
     }
 
     return claves.map(function(k){
@@ -1471,8 +1498,13 @@
         axisTick: { show: false },
         axisLabel: {
           color: TEMA.suave, fontSize: 10.5,
+          // un label cada 2 h (24 slots de 5 min). Con 23 se pintaban pocas
+          // etiquetas sueltas y el eje parecia cortado a media tarde; con 11
+          // se solapaban en pantallas estrechas.
           interval: p === 'today' ? 23 : (p === 'month' ? 3 : 0),
-          formatter: p === 'week' ? function(v){ return String(v).replace(' ', '\n'); } : null
+          formatter: p === 'today'
+            ? function(v){ return fmtHora12corta(v); }
+            : (p === 'week' ? function(v){ return String(v).replace(' ', '\n'); } : null)
         }
       },
       yAxis: (function(){

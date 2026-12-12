@@ -26,6 +26,8 @@ Thumbs.db
 
 logs/
 *.log
+# borradores y pruebas sueltas (nunca se publican)
+tmp/
 .env.respaldo-*
 # copia local de la config de red de WSL
 .wslconfig
@@ -38,3 +40,5 @@ app/static/firmas/*
 !app/static/firmas/.gitkeep
 data/csi_tk.txt
 data/csi_plantas.json
+data/solarman_token.json
+data/solarman_token.tmp

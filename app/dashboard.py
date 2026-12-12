@@ -3158,6 +3158,11 @@ def _livoltek_listado(vinculos: dict) -> list[dict]:
             filas = db.plantas_livoltek(conn)
     except Exception:  # noqa: BLE001 - sin tabla todavia
         return []
+    # UNA sola llamada al portal para los acumulados de todas las plantas
+    try:
+        sitios = {int(s.get("id", -1)): s for s in livoltek.lista_sites()}
+    except Exception:  # noqa: BLE001 - portal caido: se sigue sin acumulados
+        sitios = {}
 
     salida = []
     for f in filas:
@@ -3170,6 +3175,8 @@ def _livoltek_listado(vinculos: dict) -> list[dict]:
             soc = _num(flujo.get("batterySOC"))
         except Exception:  # noqa: BLE001 - una planta caida no tira el listado
             flujo = {}
+        # el listado del portal (findAllNew) ya trae los acumulados del site
+        site = sitios.get(sid) or {}
         nic = f.get("contrato_nic")
         salida.append({
             "id": f"lv{sid}",              # prefijo: no colisiona con los ids de Noor
@@ -3179,8 +3186,12 @@ def _livoltek_listado(vinculos: dict) -> list[dict]:
             "loadPower": _num(flujo.get("loadPower")),
             "consumoDia": None,            # se calcula en el detalle
             "tipoInversor": None,
-            "pvDayEnergy": None,
-            "pvTotalEnergy": None,
+            # el front divide entre 1000 -> se entrega en Wh como Noor
+            "pvDayEnergy": (round(float(site["todayPowerGeneration"]) * 1000, 1)
+                            if site.get("todayPowerGeneration") is not None else None),
+            # pvTotalEnergy va en kWh (la vista NO lo divide); pvDayEnergy en Wh
+            "pvTotalEnergy": (round(float(site["totalPowerGeneration"]), 2)
+                              if site.get("totalPowerGeneration") is not None else None),
             "latitud": None, "longitud": None,
             "direccion": f.get("direccion") or "",
             "instalacion": "",
@@ -3564,6 +3575,11 @@ def _detalle_livoltek(site_id_txt: str, request: Request) -> JSONResponse:
         inversores = livoltek.inversores(site_id)
         series = livoltek.serie(site_id, ["PV Power", "Load Power", "Grid Power"])
         reparto = livoltek.reparto_dia(site_id)
+        try:
+            site = next((s for s in livoltek.lista_sites()
+                         if int(s.get("id", -1)) == site_id), {})
+        except Exception:  # noqa: BLE001 - sin acumulados, el detalle sigue
+            site = {}
     except Exception as exc:  # noqa: BLE001 - portal caído
         return JSONResponse({"error": str(exc)}, status_code=502)
 
@@ -3585,7 +3601,12 @@ def _detalle_livoltek(site_id_txt: str, request: Request) -> JSONResponse:
                     "loadPower": _f("loadPower"),
                     "gridPower": _f("gridActivePower"),
                     "batPower": _f("batteryPower"),
-                    "pvDayEnergy": None, "pvTotalEnergy": None},
+                    # el listado del portal YA trae los acumulados; antes el
+                    # detalle los dejaba en None y la ficha mostraba "—"
+                    "pvDayEnergy": (round(float(site["todayPowerGeneration"]) * 1000, 1)
+                                    if site.get("todayPowerGeneration") is not None else None),
+                    "pvTotalEnergy": (round(float(site["totalPowerGeneration"]), 2)
+                                      if site.get("totalPowerGeneration") is not None else None)},
         "home": {"modo": None,
                  "sistema": fila.get("sistema"),
                  "equipos": len(inversores),
@@ -4474,13 +4495,36 @@ def _anexar_energia_fv(serie: list[dict], serial: str, hoy: datetime) -> list[di
 CAMPOS_LIVOLTEK = [
     # (clave del portal, nombre visible, unidad, color, campo de salida)
     ("PV Power", "Solar", "kW", "#E8A33D", "pvPower"),
+    ("Load Power", "Consumo", "kW", "#2563EB", "loadPower"),
+    ("Grid Power", "Red", "kW", "#2CA089", "gridPower"),
 ]
 
 # periodos de Livoltek -> (timeType del portal, agrupacion)
 _LV_PERIODOS = {"today": 0, "week": 1, "month": 2, "year": 3}
 
 
-def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONResponse:
+def _lv_medidores(site_id: int) -> tuple[bool, bool]:
+    """(hay_medidor_carga, hay_medidor_red) según `queryPowerFlow`.
+
+    Muchas plantas Livoltek son inversores sin medidor: el portal devuelve
+    `loadPower = 0` en TODO el histórico. Sin esta comprobación la gráfica
+    dibujaría una línea en cero como si el consumo fuera nulo de verdad.
+    """
+    from . import livoltek
+    try:
+        flujo = livoltek.flujo_energia(site_id) or {}
+    except Exception:  # noqa: BLE001 - sin flujo, se asume que no hay medidor
+        return False, False
+    hay_carga = flujo.get("loadMeterStatus") not in (None, "", 0)
+    hay_red = flujo.get("gridMeterStatus") not in (None, "", 0)
+    # el portal deja los dos a null cuando la planta no mide; si al menos uno
+    # reporta, se respeta lo que traiga la serie
+    return bool(hay_carga), bool(hay_red)
+
+
+
+def _livoltek_chart(site_id_txt: str, periodo: str, request: Request,
+                    paso: int = 0) -> JSONResponse:
     """Curva de potencia de una planta Livoltek, en el formato del monitoreo.
 
     Livoltek SÍ entrega la serie real (288 puntos de 5 min). Las baterías casi
@@ -4496,6 +4540,12 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONRes
     # OJO: los timeType 1/2/3 del portal devuelven ceros; el 0 (puntos de 5 min)
     # sí trae datos reales. Se pide SIEMPRE timeType=0 y se agrupa aquí.
     time_type = 0
+    hay_carga, hay_red = _lv_medidores(site_id)
+    claves_pedir = [c[0] for c in CAMPOS_LIVOLTEK]
+    if not hay_carga:
+        claves_pedir = [c for c in claves_pedir if c != "Load Power"]
+    if not hay_red:
+        claves_pedir = [c for c in claves_pedir if c != "Grid Power"]
     hoy = datetime.now()
     if periodo == "today":
         ini, fin = hoy, hoy
@@ -4504,21 +4554,39 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONRes
     elif periodo == "month":
         ini, fin = hoy.replace(day=1), hoy
     else:
-        # el portal no guarda un año entero de 5 min: se piden los 90 dias
-        # mas recientes, que es lo maximo que devuelve con datos
-        ini, fin = hoy - timedelta(days=90), hoy
+        # AÑO REAL: desde el 1 de enero, no los últimos 90 días. Antes se pedía
+        # un rango de 90 días y se agrupaba por mes, así que la vista "Año"
+        # mostraba 4 barras (sep, oct, nov, dic) con dos de ellas partidas y un
+        # total que no cuadraba con el del portal.
+        anio = hoy.year - abs(int(paso or 0))
+        ini = datetime(anio, 1, 1)
+        fin = min(datetime(anio, 12, 31), hoy)
 
     try:
-        series = livoltek.serie_rango(
-            site_id, [c[0] for c in CAMPOS_LIVOLTEK],
-            ini.strftime("%Y-%m-%d 00:00:00"), fin.strftime("%Y-%m-%d 23:59:59"),
-            time_type=time_type)
+        # El portal NO acepta un rango arbitrario de 5 min: por encima de 153
+        # días devuelve una lista VACÍA sin error (medido: 153 -> 44.064 puntos,
+        # 154 -> 0). Por eso "Año" se pide en bloques de como mucho 150 días,
+        # para no depender de ese tope y no dibujar 12 meses en blanco.
+        series: dict[str, list[dict]] = {}
+        cursor = ini
+        while cursor.date() <= fin.date():
+            fin_bloque = min(cursor + timedelta(days=149), fin)
+            trozo = livoltek.serie_rango(
+                site_id, claves_pedir,
+                cursor.strftime("%Y-%m-%d 00:00:00"),
+                fin_bloque.strftime("%Y-%m-%d 23:59:59"),
+                time_type=time_type)
+            for k, v in trozo.items():
+                series.setdefault(k, []).extend(v or [])
+            cursor = fin_bloque + timedelta(days=1)
     except Exception as exc:  # noqa: BLE001 - portal caído
         return JSONResponse({"error": str(exc)}, status_code=502)
 
-    # unir las tres claves en filas por instante
+    # unir las claves en filas por instante
     filas: dict[str, dict] = {}
     for clave, _nom, _u, _col, salida in CAMPOS_LIVOLTEK:
+        if clave not in claves_pedir:
+            continue
         for pt in series.get(clave) or []:
             t = str(pt.get("datetime") or "")
             if not t:
@@ -4528,29 +4596,51 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request) -> JSONRes
             if isinstance(v, (int, float)):
                 fila[salida] = round(float(v), 3)
 
+    salidas_finales = [c[4] for c in CAMPOS_LIVOLTEK if c[0] in claves_pedir]
+    etiquetas = {c[4]: (c[1], c[3]) for c in CAMPOS_LIVOLTEK}
+
     # En semana/mes/año lo util no es la potencia pico (saldria plana) sino la
     # ENERGIA del dia/mes: cada punto de 5 min es una potencia, y la energia es
     # su integral (kW * 5/60 h). Asi la curva muestra lo que produjo cada dia.
     if periodo != "today":
+        if periodo == "week":
+            clave_t = lambda t: t[:10]          # un cubo por DÍA
+        elif periodo == "month":
+            clave_t = lambda t: t[:10]          # un cubo por DÍA
+        else:
+            clave_t = lambda t: t[:7]           # un cubo por MES
         agg: dict[str, dict] = {}
+        # todos los cubos del rango, aunque no tengan datos: si un día no
+        # reportó, la gráfica debe mostrar el hueco en vez de saltárselo
+        if periodo == "year":
+            for m in range(1, 13):
+                k = f"{ini.year}-{m:02d}"
+                if k <= f"{fin.year}-{fin.month:02d}":
+                    agg[k] = {"time": k}
+        else:
+            d = ini.date()
+            while d <= fin.date():
+                k = f"{d:%Y-%m-%d}"
+                agg[k] = {"time": k}
+                d += timedelta(days=1)
         for t in sorted(filas):
-            clave_t = t[:10] if periodo in ("week", "month") else t[:7]
-            destino = agg.setdefault(clave_t, {"time": clave_t})
-            for salida in ("pvPower",):
+            destino = agg.setdefault(clave_t(t), {"time": clave_t(t)})
+            for salida in salidas_finales:
                 v = filas[t].get(salida)
                 if v is None:
                     continue
                 destino[salida] = round((destino.get(salida) or 0) + v * (5 / 60), 3)
         serie = [agg[k] for k in sorted(agg)]
-        campos = [{"campo": "pvPower", "nombre": "Generación solar",
-                   "unidad": "kWh", "color": "#E8A33D"}]
+        campos = [{"campo": s, "nombre": etiquetas[s][0], "unidad": "kWh",
+                   "color": etiquetas[s][1]} for s in salidas_finales]
         return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek"})
     else:
         serie = [filas[t] for t in sorted(filas)]
 
     campos = [{"campo": c[4], "nombre": c[1], "unidad": c[2], "color": c[3]}
-              for c in CAMPOS_LIVOLTEK]
-    return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek"})
+              for c in CAMPOS_LIVOLTEK if c[0] in claves_pedir]
+    return JSONResponse({"serie": serie, "campos": campos, "proveedor": "livoltek",
+                         "sin_medidor": not hay_carga})
 
 
 @app.get("/api/monitoreo/planta/{plant_id}/chart")
@@ -4559,7 +4649,8 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
                         paso: int = 0) -> JSONResponse:
     if str(plant_id).startswith("lv"):
         return _livoltek_chart(str(plant_id)[2:],
-                               request.query_params.get("periodo", "today"), request)
+                               request.query_params.get("periodo", "today"), request,
+                               paso=int(paso or 0))
     if str(plant_id).startswith("cs"):
         try:
             from . import csisolar
@@ -4646,15 +4737,23 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
             if periodo in ("today", "week"):
                 # el portal solo guarda la curva de 5 min del dia en curso;
                 # para dias pasados se usan los totales del mes
-                if paso_n == 0:
+                if periodo == "today" and paso_n == 0:
                     serie = deye.serie_dia(sid)
-                else:
-                    ref = hoy
-                    if periodo == "week":
-                        ref = hoy - timedelta(days=7 * abs(paso_n))
-                    else:
-                        ref = hoy - timedelta(days=abs(paso_n))
-                    for x in deye.historico_dias(sid, ref.year, ref.month):
+                elif periodo == "week":
+                    # SEMANA REAL: los ultimos 7 dias, un punto por dia.
+                    # Antes con paso=0 caia en la rama de "today" y la vista
+                    # Semana dibujaba la MISMA curva del dia en curso.
+                    ref = hoy - timedelta(days=7 * abs(paso_n))
+                    vistos: dict[str, dict] = {}
+                    for dias, desde in ((7, ref - timedelta(days=6)),
+                                        (7, ref - timedelta(days=13))):
+                        for x in deye.historico_dias(sid, desde.year, desde.month):
+                            vistos[x["fecha"]] = x
+                        if len(vistos) >= dias:
+                            break
+                    for x in sorted(vistos.values(), key=lambda y: y["fecha"]):
+                        if x["fecha"] < f"{ref - timedelta(days=6):%Y-%m-%d}":
+                            continue
                         serie.append({
                             "time": x["fecha"],
                             "pvEnergy": x.get("solar_kwh"),
