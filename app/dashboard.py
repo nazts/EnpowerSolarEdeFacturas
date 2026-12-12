@@ -4548,11 +4548,25 @@ def _livoltek_chart(site_id_txt: str, periodo: str, request: Request,
         claves_pedir = [c for c in claves_pedir if c != "Grid Power"]
     hoy = datetime.now()
     if periodo == "today":
-        ini, fin = hoy, hoy
+        # DIA RETRASADO: con las flechas de navegacion hay que pedir ESA fecha,
+        # no hoy. Antes `paso` se ignoraba y ayer/anteayer devolvian el dia en
+        # curso con la misma pinta, asi que parecia que no habia cambiado nada.
+        dia = hoy - timedelta(days=abs(paso))
+        ini, fin = dia, dia
     elif periodo == "week":
-        ini, fin = hoy - timedelta(days=6), hoy
+        fin = hoy - timedelta(days=7 * abs(paso))
+        ini = fin - timedelta(days=6)
     elif periodo == "month":
-        ini, fin = hoy.replace(day=1), hoy
+        ref = hoy
+        if paso:
+            m, a = hoy.month - abs(paso), hoy.year
+            while m < 1:
+                m += 12
+                a -= 1
+            ref = datetime(a, m, 1)
+        ini = ref.replace(day=1)
+        ultimo = (ref.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        fin = min(ultimo, hoy) if not paso else ultimo
     else:
         # AÑO REAL: desde el 1 de enero, no los últimos 90 días. Antes se pedía
         # un rango de 90 días y se agrupaba por mes, así que la vista "Año"
@@ -4734,11 +4748,42 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
             serie: list[dict] = []
             hoy = date.today()
             paso_n = int(paso or 0)
+            # `ref_txt` y `curva_5min` describen qué se está mostrando, para que
+            # el panel pueda avisar cuando la vista no es de 5 min.
+            ref_txt = None
+            curva_5min = True
+            nota = None
             if periodo in ("today", "week"):
                 # el portal solo guarda la curva de 5 min del dia en curso;
                 # para dias pasados se usan los totales del mes
                 if periodo == "today" and paso_n == 0:
                     serie = deye.serie_dia(sid)
+                    ref_txt = f"{hoy:%Y-%m-%d}"
+                elif periodo == "today":
+                    # DIA PASADO: el portal ignora cualquier fecha en
+                    # `day/overview` (siempre devuelve hoy) y `/record` responde
+                    # 500, asi que la curva de 5 min de dias anteriores NO existe
+                    # por API. Lo que si hay es el total del dia en
+                    # `power/{sid}/stats/month`. Se devuelve un punto por dia
+                    # alrededor de la fecha elegida, sin recortar el eje.
+                    ref_dia = hoy - timedelta(days=abs(paso_n))
+                    ref_txt = f"{ref_dia:%Y-%m-%d}"
+                    curva_5min = False
+                    nota = ("Deye no publica la curva de 5 min de días pasados; "
+                            "se muestra el total del día")
+                    for x in deye.historico_dias(sid, ref_dia.year, ref_dia.month):
+                        # solo los dias que caen en la semana que termina en la
+                        # fecha elegida (la flecha mueve de a UN dia)
+                        desde = f"{ref_dia - timedelta(days=6):%Y-%m-%d}"
+                        if not (desde <= x["fecha"] <= f"{ref_dia:%Y-%m-%d}"):
+                            continue
+                        serie.append({
+                            "time": x["fecha"],
+                            "pvEnergy": x.get("solar_kwh"),
+                            "consumoEnergy": x.get("consumo_kwh"),
+                            "bateriaCharge": x.get("carga_kwh"),
+                            "bateriaDischarge": x.get("descarga_kwh"),
+                        })
                 elif periodo == "week":
                     # SEMANA REAL: los ultimos 7 dias, un punto por dia.
                     # Antes con paso=0 caia en la rama de "today" y la vista
@@ -4817,14 +4862,25 @@ def api_monitoreo_chart(plant_id: str, request: Request, periodo: str = "today",
         if _hay_dy("bateriaCharge"):
             campos.append({"campo": "bateriaCharge", "nombre": "Carga batería",
                            "unidad": "kWh", "color": "#059669"})
+        # vista agregada: energia del dia/mes en kWh
+        if _hay_dy("pvEnergy"):
+            campos.append({"campo": "pvEnergy", "nombre": "Generación",
+                           "unidad": "kWh", "color": "#9333EA"})
+        if _hay_dy("consumoEnergy"):
+            campos.append({"campo": "consumoEnergy", "nombre": "Consumo",
+                           "unidad": "kWh", "color": "#2563EB"})
+        if _hay_dy("bateriaCharge"):
+            campos.append({"campo": "bateriaCharge", "nombre": "Carga batería",
+                           "unidad": "kWh", "color": "#059669"})
         if _hay_dy("bateriaDischarge"):
             campos.append({"campo": "bateriaDischarge", "nombre": "Descarga batería",
                            "unidad": "kWh", "color": "#7C3AED"})
         if not campos:
             campos.append({"campo": "pvPower", "nombre": "Generación solar",
                            "unidad": "kW", "color": "#9333EA"})
+        atras = {"hasta": ref_txt, "curva_5min": curva_5min, "nota": nota}
         return JSONResponse({"serie": serie, "campos": campos,
-                             "proveedor": "deye"})
+                             "proveedor": "deye", "atras": atras})
     try:
         plant_id = int(plant_id)
     except ValueError:

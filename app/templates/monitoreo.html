@@ -1498,10 +1498,29 @@
         axisTick: { show: false },
         axisLabel: {
           color: TEMA.suave, fontSize: 10.5,
-          // un label cada 2 h (24 slots de 5 min). Con 23 se pintaban pocas
-          // etiquetas sueltas y el eje parecia cortado a media tarde; con 11
-          // se solapaban en pantallas estrechas.
-          interval: p === 'today' ? 23 : (p === 'month' ? 3 : 0),
+          // Etiquetas del eje X. Con `interval` fijo, ECharts omite la ultima
+          // etiqueta cuando el ultimo slot no cae en el multiplo exacto, y el
+          // eje parecia terminar a media tarde (se veia hasta "10 PM").
+          // `showMaxLabel` garantiza que siempre se pinte el extremo derecho.
+          showMaxLabel: true,
+          showMinLabel: true,
+          // `interval` como funcion: ECharts la llama con (index, value) y solo
+          // pinta cuando devuelve true. Asi se controla la hora exacta y no se
+          // pierde el extremo derecho como pasaba con el indice fijo.
+          interval: p === 'today'
+            ? function(i, v){
+                // `v` llega ya formateado ("12:05 AM"): parseInt daria 12 para
+                // los doce slots de esa hora y se pintarian todos seguidos.
+                // Se compara la etiqueta compacta ("12 AM") y solo se pinta
+                // cuando cambia la hora.
+                if (i === 0 || i === 287) return true;
+                var s = String(v || '');
+                var m = s.match(/(\d{1,2}):(\d{2})/);
+                if (!m) return false;
+                var h = parseInt(m[1], 10);
+                return parseInt(m[2], 10) === 0 && h % 3 === 0;
+              }
+            : (p === 'month' ? 3 : 0),
           formatter: p === 'today'
             ? function(v){ return fmtHora12corta(v); }
             : (p === 'week' ? function(v){ return String(v).replace(' ', '\n'); } : null)
